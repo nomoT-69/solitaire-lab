@@ -1,6 +1,6 @@
-import {cardVariant,sharedAbilityItem,LATE_CARD_USED_EFFECTS} from './data.mjs?v=1.17.12';
+import {cardVariant,sharedAbilityItem,LATE_CARD_USED_EFFECTS} from './data.mjs?v=1.24.0';
 const LATE_IDS=new Set(LATE_CARD_USED_EFFECTS.flatMap(x=>x.ids));
-import {CM,COST_FIELDS,staminaLoss,applyCostField} from './engine.mjs?v=1.17.12';
+import {CM,COST_FIELDS,staminaLoss,applyCostField} from './engine.mjs?v=1.24.0';
 const gcd=(a,b)=>{while(b){const t=a%b;a=b;b=t;}return a;};
 function q(n,d){if(!Number.isSafeInteger(n)||!Number.isSafeInteger(d)||d<=0)throw Error('TALOS_RATIONAL_OVERFLOW');const g=gcd(n,d);return g===1?[n,d]:[n/g,d/g];}
 const qmul=(a,b)=>a[0]===1&&a[1]===1?b:b[0]===1&&b[1]===1?a:q(a[0]*b[0],a[1]*b[1]);
@@ -16,17 +16,23 @@ function msDel(z,ty){const i=z.indexOf(C(BASE+ty));if(i<0)throw Error('札があ
 function msRuns(z,fn){for(let i=0;i<z.length;){const c=z.charCodeAt(i);let j=i+1;while(j<z.length&&z.charCodeAt(j)===c)j++;fn(c-BASE,j-i,i);i=j;}}
 const msMerge=(a,b)=>!a?b:!b?a:msOf([...msIds(a),...msIds(b)]);
 const ceilS=x=>{const n=Math.round(x);return Math.abs(x-n)<1e-9?n:Math.ceil(x);};
+const BX_F={enthusiasmBuff:'f',scoreBuff:'b',strengthEffectBuff:'s'};
+const bxParse=x=>x?x.split(';').map(e=>{const i=e.indexOf('.');return [e[0],+e.slice(1,i),+e.slice(i+1)];}):[];
+const bxOf=l=>l.filter(([,v])=>v!==0).map(([f,v,n])=>f+v+'.'+n).sort().join(';');
+const bxAdd=(x,f,v,n)=>bxOf([...bxParse(x),[f,v,n]]);
 
-export const STANCES=['preservation','preservation2','leisure','strength','strength2'];
-const K1=0,K2=1,NON=2,STR=3,STR2=4,NONE=-1;
+export const STANCES=['preservation','preservation2','leisure','strength','strength2','fullPower','none'];
+const K1=0,K2=1,NON=2,STR=3,STR2=4,FULL=5,NOST=6,NONE=-1;
 const isPres=st=>st===K1||st===K2,isStr=st=>st===STR||st===STR2;
-const STANCE_MULT=[0.5,0.25,0,2,2.5];
+const STANCE_MULT=[0.5,0.25,0,2,2.5,3,1];
 const stanceOf=name=>{const i=STANCES.indexOf(name);if(i<0)throw Error('未対応の指針: '+name);return i;};
 const IN_TURN=new Set(['beforeCardUsed','cardUsed','activeCardUsed','mentalCardUsed','afterCardUsed','afterActiveCardUsed','afterMentalCardUsed','stanceChanged','stanceValueChanged','endOfTurn','staminaDecreased','fullPowerChargeIncreased']);
 const condGate=node=>{const b=node.body||[];return b.length&&b.every(x=>x.kind==='effect'&&!x.phase&&x.cond)?b:null;};
 const directStaminaCost=card=>(card.cost||[]).some(x=>x.kind==='action'&&x.op==='-='&&x.lhs==='stamina'&&x.rhs?.t==='num'&&x.rhs.v>0);
 const positiveCost=card=>(card.cost||[]).some(x=>x.kind==='action'&&(x.lhs==='stamina'||x.lhs==='cost'));
 const LATER=new Set(['turn','startOfTurn','beforeStartOfTurn','afterStartOfTurn','everyTurn','startOfStage','afterStartOfStage','prestage','turnSkipped']);
+const LOOP_START=['beforeStartOfTurn','startOfTurn','turn','afterStartOfTurn','everyTurn'];
+const LOOP_PH=new Set(LOOP_START);
 const IGNORED_FIELDS=new Set(['enthusiasmExtensionTurns',
   'genki','fixedGenki','stamina','fixedStamina','fullPowerCharge','halfCostTurns','doubleCostTurns','costReduction','costIncrease','nullifyCostCards','nullifyCostActiveCards','cost','nullifyGenkiTurns','doubleBuffCostTurns']);
 const IGNORED_GROWTH=new Set(['g.cost','g.typedCost','g.genki','g.fullPowerCharge','g.halfCostTurns']);
@@ -42,7 +48,7 @@ class St{
   constructor(o){this.hand=o.hand;this.disc=o.disc;this.rem=o.rem;this.held=o.held;this.drinks=o.drinks;this.deck=o.deck;this.effs=o.effs;this.ce=o.ce;
     this.uses=o.uses;this.st=o.st;this.prev=o.prev;this.heat=o.heat;this.extra=o.extra;this.factor=o.factor;this.bonus=o.bonus;this.strB=o.strB;
     this.pT=o.pT;this.sT=o.sT;this.lT=o.lT;this.dirT=o.dirT;this.nc=o.nc??0;this.nco=o.nco??0;this.cm=o.cm??0;this.fp=o.fp??0;this.cfp=o.cfp??0;this.fpb=o.fpb??0;this.cardsUsed=o.cardsUsed;this.turnUsed=o.turnUsed;this.done=o.done;this.em=o.em;this.sTimes=o.sTimes;this.usedTy=o.usedTy;
-    this.score=o.score;this.key=null;this.hits=o.hits;this.hThis=o.hThis??0;}
+    this.lt=o.lt??0;this.bx=o.bx??'';this.acc=o.acc??0;this.lsc=o.lsc??0;this.lpc=o.lpc??0;this.score=o.score;this.key=null;this.hits=o.hits;this.hThis=o.hThis??0;}
 }
 const clone=s=>new St(s);
 
@@ -60,13 +66,25 @@ if(typeof v!=='number'||!Number.isFinite(v))bad(where,v);};
     for(const f of ['g','c11n'])if(x[f]!==undefined){if(!x[f]||typeof x[f]!=='object')bad(where+'.'+f,x[f]);for(const [k,v] of Object.entries(x[f]))num(where+'.'+f+'.'+k,v);}};
   for(const z of ['hand','deck','discard','removed','held'])if(Array.isArray(setup[z]))setup[z].forEach((x,i)=>card(z+'['+i+']',x));
   if(Array.isArray(setup.drinks))setup.drinks.forEach((x,i)=>num('drinks['+i+']',x));
+  if(setup.loop!=null){const L=setup.loop;if(typeof L!=='object'||!Array.isArray(L.trials))bad('loop.trials',L?.trials);L.trials.forEach((v,i)=>{if(typeof v!=='number'||!Number.isFinite(v)||v<0)bad('loop.trials['+i+']',v);});
+    num('loop.draw',L.draw);num('loop.leftoverBudget',L.leftoverBudget);if(L.inner!=null&&!['auto','greedy','exact','exactSmall'].includes(L.inner))bad('loop.inner',L.inner);if(L.cards!=null){if(!Array.isArray(L.cards))bad('loop.cards',L.cards);L.cards.forEach((v,i)=>num('loop.cards['+i+']',v));}if(L.buffs!=null){if(!Array.isArray(L.buffs))bad('loop.buffs',L.buffs);L.buffs.forEach((b,i)=>{if(!b||!['enthusiasmBuff','scoreBuff','strengthEffectBuff'].includes(b.type))bad('loop.buffs['+i+'].type',b?.type);num('loop.buffs['+i+'].value',b.value);if(!Number.isInteger(b.turns)||b.turns<0)bad('loop.buffs['+i+'].turns',b.turns);});}}
   if(Array.isArray(setup.pItems))setup.pItems.forEach((x,i)=>{if(typeof x==='number')return;if(!x||typeof x!=='object')bad('pItems['+i+']',x);num('pItems['+i+'].id',x.id);num('pItems['+i+'].counter',x.counter);if(x.limits!=null)lims('pItems['+i+']',x.limits);});
   if(Array.isArray(setup.registered))setup.registered.forEach((x,i)=>{if(!x||typeof x!=='object')bad('registered['+i+']',x);num('registered['+i+'].card',x.card);num('registered['+i+'].counter',x.counter);if(x.limits!=null)lims('registered['+i+']',x.limits);});
 }
 export function createEngine(data,setup,options={}){
   checkSetupNumbers(setup);
   const cfg={cap:setup.cap??5,trial:setup.trial??1,turnsRemaining:setup.turnsRemaining??1,
-    drinkCap:Number.isInteger(setup.drinkCap)?setup.drinkCap:null,drinkBase:(setup.drinks||[]).length};
+    drinkCap:Number.isInteger(setup.drinkCap)?setup.drinkCap:null,drinkBase:(setup.drinks||[]).length,
+    loop:setup.loop?{trials:setup.loop.trials.slice(),draw:setup.loop.draw??3,buffs:setup.loop.buffs||[],leftoverBudget:setup.loop.leftoverBudget??0,leftoverMax:setup.loop.leftoverMax,inner:setup.loop.inner??'auto'}:null};
+  if(cfg.loop){const LIDS=new Set(setup.loop.cards??[702,703,576,577,590,591,773,774,23]);let n=0;for(const z of ['hand','deck','discard','held'])for(const x of setup[z]||[]){const id=typeof x==='number'?x:x.id;if(!LIDS.has(id))n++;}
+    if(cfg.loop.inner==='auto')cfg.loop.inner=n<=(setup.loop.smallMax??3)?'exactSmall':'greedy';
+    cfg.loop.leftoverMax??=cfg.loop.inner==='exactSmall'?2:0;cfg.loop.otherCards=n;}
+  if(cfg.loop){const base={enthusiasmBuff:[(setup.enthusiasmBuff??1)-1,'熱意倍率'],scoreBuff:[setup.scoreBuff??0,'スコア上昇'],strengthEffectBuff:[setup.strengthEffectBuff??0,'強気の効果']};
+    for(const k of Object.keys(base)){const sum=cfg.loop.buffs.filter(b=>b.type===k).reduce((a,b)=>a+b.value,0);
+      if(sum>base[k][0]+1e-9)throw Error('オバドラループの入力：期限つきの'+base[k][1]+'の合計（'+sum+'）が、入力した'+base[k][1]+'（'+base[k][0]+(k==='enthusiasmBuff'?'、倍率から1を引いた分':'')+'）を超えています');
+      if(cfg.loop.buffs.some(b=>b.type===k&&b.value<0))throw Error('オバドラループの入力：期限つきの'+base[k][1]+'が負の値です');}}
+  const later=ph=>LATER.has(ph)&&!(cfg.loop&&LOOP_PH.has(ph));
+  const loopModsGuard=(x,where)=>{if(cfg.loop&&cfg.loop.trials.length&&(x.mods?.delay!=null||x.mods?.ttl!=null))throw Error('オバドラループ：「何ターン後」「何ターンの間」（delay・ttl）のついた効果は未対応です'+(where?'（'+where+'）':''));};
 
   const sharedLimitIfs=x=>x.kind==='effect'&&x.mods?.limit!=null&&(x.body||[]).filter(b=>b.kind==='effect'&&!b.phase&&b.cond).length>=2;
   const SHARED_LIMIT_MSG='回数の上限（limit）を複数の条件（if:）で共有する書き方には対応していません（gakumas-tools では条件ごとに別の回数になります）';
@@ -77,7 +95,7 @@ export function createEngine(data,setup,options={}){
         else if(!(ASSIGN.has(x.lhs)||IGNORED_FIELDS.has(x.lhs)||IGNORED_GROWTH.has(x.lhs)||x.lhs==='g.score'||x.lhs==='g.scoreTimes'))throw Error('未対応の代入 '+x.lhs+'（'+where+'）');
       }else if(x.kind==='effect'){if(x.phase&&!IN_TURN.has(x.phase)&&!LATER.has(x.phase))throw Error('未対応の発動のきっかけ '+x.phase+'（'+where+'）');
         if(sharedLimitIfs(x))throw Error(SHARED_LIMIT_MSG+'（'+where+'）');
-        if(!(x.phase&&LATER.has(x.phase)))validateItems(x.body||[],where);}
+        if(!(x.phase&&later(x.phase)))validateItems(x.body||[],where);}
     }
   }
   let poolCache=null;
@@ -88,7 +106,7 @@ export function createEngine(data,setup,options={}){
   const reads=new Set();
   function scanReads(items){for(const x of items||[]){
     if(x.kind==='action'){if(x.rhs)scanExpr(x.rhs);for(const a of x.args||[])scanExpr(a);if(x.target)scanExpr(x.target);}
-    else if(x.kind==='effect'){if(x.phase&&LATER.has(x.phase))continue;if(x.phase==='staminaDecreased')reads.add('nc');if(x.cond)scanExpr(x.cond);if(x.filter)scanExpr(x.filter);if(x.target)scanExpr(x.target);scanReads(x.body);}
+    else if(x.kind==='effect'){if(x.phase&&later(x.phase))continue;if(x.phase==='staminaDecreased')reads.add('nc');if(x.cond)scanExpr(x.cond);if(x.filter)scanExpr(x.filter);if(x.target)scanExpr(x.target);scanReads(x.body);}
     else if(x.kind==='cond')scanExpr(x.cond);}}
   function scanExpr(e){if(!e)return;if(e.t==='id'){if(READ_FIELD[e.name])reads.add(READ_FIELD[e.name]);}
     else if(e.t==='call'){for(const a of e.args)scanExpr(a);if(e.target)scanExpr(e.target);}else if(e.t==='un')scanExpr(e.a);else if(e.t==='bin'){scanExpr(e.a);scanExpr(e.b);}}
@@ -163,7 +181,7 @@ export function createEngine(data,setup,options={}){
   const EMPTY_DECK=beliefOf([{w:ONE,bag:'',segs:[]}]);
   const starIdx=new Map();
   const allStars=z=>{let id=starIdx.get(z);if(id===undefined){id=beliefOf([{w:ONE,bag:z,segs:[[z.length,'']]}]);starIdx.set(z,id);}return id;};
-  const repSeg=(segs,j,...rep)=>{const a=segs.slice(0,j);a.push(...rep);for(let i=j+1;i<segs.length;i++)a.push(segs[i]);return a;};
+  const repSeg=(segs,j,...rep)=>{const a=segs.slice(0,j);for(const x of rep)a.push(x);for(let i=j+1;i<segs.length;i++)a.push(segs[i]);return a;};
   function drawOutcomes(bid){
     const B=beliefs[bid];if(B.draw)return B.draw;
     const obs=new Map();const push=(ty,part)=>{let o=obs.get(ty);if(!o){o=[];obs.set(ty,o);}o.push(part);};
@@ -218,10 +236,10 @@ export function createEngine(data,setup,options={}){
   function compileId(n){
     switch(n){
       case 'stance':return s=>STANCES[s.st];case 'prevStance':return s=>s.prev===NONE?'none':STANCES[s.prev];
-      case 'isStrength':return s=>isStr(s.st);case 'isPreservation':return s=>isPres(s.st)||s.st===NON;case 'isFullPower':return ()=>false;
+      case 'isStrength':return s=>isStr(s.st);case 'isPreservation':return s=>isPres(s.st)||s.st===NON;case 'isFullPower':return s=>s.st===FULL;
       case 'preservationTimes':return s=>s.pT;case 'strengthTimes':return s=>s.sT;case 'leisureTimes':return s=>s.lT;case 'fullPowerTimes':return ()=>0;
       case 'stanceChangedTimes':return s=>s.pT+s.sT;case 'stanceChangedByDirectEffectTimes':return s=>s.dirT;
-      case 'isDirectEffect':return (s,c)=>c.parent==='processCard';
+      case 'isDirectEffect':return (s,c)=>c.parent==='processCard'||!!c.direct;
       case 'parentPhase':return (s,c)=>c.parent??'none';case 'processCost':case 'processCard':return ()=>n;
       case 'effectCounter':return (s,c)=>c.rec?c.rec.c:0;
       case 'cardsUsed':return s=>s.cardsUsed;case 'turnCardsUsed':return s=>s.turnUsed;case 'turnsRemaining':return ()=>cfg.turnsRemaining;
@@ -282,6 +300,7 @@ export function createEngine(data,setup,options={}){
       k+=C(a+33,b+33,c+33,u+33,t.st+33,h+33,ex+33,fa+33,bo+33,sb+33,t.done+33,t.sTimes+33,t.usedTy+33);
     else k+=ch(a)+ch(b)+ch(c)+ch(u)+ch(t.st)+ch(h)+ch(ex)+ch(fa)+ch(bo)+ch(sb)+ch(t.done)+ch(t.sTimes)+ch(t.usedTy)+'\x07'+ch(em);
     if(K.prev)k+=ch(t.prev);if(K.pT)k+=ch(t.pT);if(K.sT)k+=ch(t.sT);if(K.lT)k+=ch(t.lT);if(K.dirT)k+=ch(t.dirT);if(K.cardsUsed)k+=ch(t.cardsUsed);if(K.turnUsed)k+=ch(t.turnUsed);if(K.nc)k+='\x08'+ch(t.nc)+(t.nco?'\x09'+ch(t.nco):'')+(t.cm?'\x0c'+ch(t.cm):'');if(K.fp)k+='\x0b'+ch(t.fp)+ch(t.cfp)+ch(t.fpb);
+    if(cfg.loop)k+='\x0e'+ch(t.lt)+t.bx+(t.lsc?'\x0f'+t.lsc:'')+(t.lpc?'\x10':'');
     return k;
   }
 
@@ -331,7 +350,7 @@ export function createEngine(data,setup,options={}){
     for(const x0 of setup.pItems||[]){const x=specOf(x0);const it=data.items.get(x.id);if(!it)throw Error('未登録の P アイテム: '+x.id);
       let li=0;
       for(const e of it.effects){if(e.kind!=='effect'||!e.phase)throw Error('P アイテムの形が未対応: '+it.name);
-        if(IN_TURN.has(e.phase)){const R=rec(defOf(e));defs[R.d].early=true;defs[R.d].label??=it.name;R.c=x.counter??0;const n=R.l.length;applyLimits(R,x.limits?x.limits.slice(li,li+n):null,false,it.name);li+=n;effs.push(R);}}
+        if(IN_TURN.has(e.phase)||(cfg.loop&&LOOP_PH.has(e.phase))){loopModsGuard(e,it.name);const R=rec(defOf(e));defs[R.d].early=true;defs[R.d].label??=it.name;R.c=x.counter??0;const n=R.l.length;applyLimits(R,x.limits?x.limits.slice(li,li+n):null,false,it.name);li+=n;effs.push(R);}}
       if(x.limits&&li!==x.limits.length)throw Error('残り回数の数が違います（'+it.name+'）：'+li+'個');}
     {const seen=new Set();for(const k of ['hand','deck','discard','removed','held'])for(const x of piles[k]){const c=types[x.ty].card;for(const a of c.abilities||[]){
       const iid=sharedAbilityItem(data,a,c.baseId);if(iid===null||seen.has(iid))continue;seen.add(iid);const it=data.items.get(iid);const used=setup.abilityUses?.[a]?.[c.baseId]??0;
@@ -356,7 +375,7 @@ export function createEngine(data,setup,options={}){
       let fp=false;for(const c of scannedCards)if(costFP(c)||RE.test(js([c.usable,c.actions,c.effects]))){fp=true;break;}
       if(!fp)for(const d of drinks)if(RE.test(js(data.drinks.get(d).actions))){fp=true;break;}
       if(!fp)for(const r of [...effs,...cardEffs])if(RE.test(js(defs[r.d].node))){fp=true;break;}
-      if(fp||options.keepAllFields)reads.add('fp');
+      if(fp||options.keepAllFields||cfg.loop)reads.add('fp');
       cfpRead=fp&&[...scannedCards].some(c=>js([c.actions,c.effects]).includes('cumulativeFullPowerCharge'));cfpProvisional=cfpRead&&setup.cumulativeFullPowerCharge==null;}
     readsFrozen=true;for(const f of Object.keys(K))K[f]=keep(f);
     heatMono=(()=>{let ok=true;const bad=e=>{if(!e||typeof e!=='object')return;if(Array.isArray(e)){for(const x of e)bad(x);return;}
@@ -373,7 +392,7 @@ export function createEngine(data,setup,options={}){
       uses:setup.cardUses??1,st:stanceOf(setup.stance||'preservation'),prev:setup.prevStance&&setup.prevStance!=='none'?stanceOf(setup.prevStance):NONE,
       heat:setup.enthusiasm??0,extra:setup.enthusiasmBonus??0,factor:Math.round((setup.enthusiasmBuff??1)*100),bonus:Math.round((setup.scoreBuff??0)*100),strB:Math.round((setup.strengthEffectBuff??0)*100),
       pT:setup.preservationTimes??0,sT:setup.strengthTimes??0,lT:setup.leisureTimes??0,dirT:setup.stanceChangedByDirectEffectTimes??0,cardsUsed:setup.cardsUsed??0,turnUsed:setup.turnCardsUsed??0,fp:K.fp?setup.fullPowerCharge??0:0,cfp:K.fp?setup.cumulativeFullPowerCharge??CFP_PROVISIONAL:0,fpb:K.fp?Math.round((setup.fullPowerChargeBuff??0)*100):0,nc:setup.nullifyCostCardsCarriedFirst&&K.nc?0:(setup.nullifyCostCards??0),nco:setup.nullifyCostCardsCarriedFirst&&K.nc?(setup.nullifyCostCards??0):0,cm:K.nc?CM.make((setup.halfCostTurns??0)>0,(setup.doubleCostTurns??0)>0,setup.costReduction??0,setup.costIncrease??0):0,
-      done:0,em:1,sTimes:0,usedTy:-1,score:0});
+      done:0,em:1,sTimes:0,usedTy:-1,score:0,lt:0,bx:cfg.loop?bxOf(cfg.loop.buffs.map(b=>[BX_F[b.type],Math.round(b.value*100),b.turns])):''});
     checkSelfGrowth(t);t.key=key(t);return t;
   }
 
@@ -427,11 +446,15 @@ export function createEngine(data,setup,options={}){
   const sameRest=(a,b)=>a.score===b.score&&a.deck===b.deck&&
     a.effs===b.effs&&a.ce===b.ce&&a.uses===b.uses&&a.st===b.st&&a.heat===b.heat&&a.extra===b.extra&&a.factor===b.factor&&
     a.bonus===b.bonus&&a.strB===b.strB&&a.done===b.done&&a.sTimes===b.sTimes&&a.usedTy===b.usedTy&&a.em===b.em&&a.drinks===b.drinks&&
-    (!K.prev||a.prev===b.prev)&&(!K.pT||a.pT===b.pT)&&(!K.sT||a.sT===b.sT)&&(!K.lT||a.lT===b.lT)&&(!K.dirT||a.dirT===b.dirT)&&(!K.cardsUsed||a.cardsUsed===b.cardsUsed)&&(!K.nc||(a.nc===b.nc&&a.nco===b.nco&&a.cm===b.cm))&&(!K.fp||(a.fp===b.fp&&a.cfp===b.cfp&&a.fpb===b.fpb))&&(!K.turnUsed||a.turnUsed===b.turnUsed);
+    (!K.prev||a.prev===b.prev)&&(!K.pT||a.pT===b.pT)&&(!K.sT||a.sT===b.sT)&&(!K.lT||a.lT===b.lT)&&(!K.dirT||a.dirT===b.dirT)&&(!K.cardsUsed||a.cardsUsed===b.cardsUsed)&&(!K.nc||(a.nc===b.nc&&a.nco===b.nco&&a.cm===b.cm))&&(!K.fp||(a.fp===b.fp&&a.cfp===b.cfp&&a.fpb===b.fpb))&&(!K.turnUsed||a.turnUsed===b.turnUsed)&&a.lt===b.lt&&a.bx===b.bx&&a.lsc===b.lsc;
+  function combineProbability(prior, branch){
+    options.onBranchMerge?.(prior.s.score,branch.s.score);
+    prior.p=qadd(prior.p,branch.p);
+  }
   function merge(l){if(l.length<2)return l;const m=new Map(),out=[];
     for(const c of l){const zk=c.s.hand+'\x01'+c.s.disc+'\x01'+c.s.rem+'\x01'+c.s.held;let g=m.get(zk);
       if(!g){g=[];m.set(zk,g);}let o=null;for(const x of g)if(sameRest(x.s,c.s)){o=x;break;}
-      if(o)o.p=qadd(o.p,c.p);else{const e={p:c.p,s:c.s};g.push(e);out.push(e);}}
+      if(o)combineProbability(o,c);else{const e={p:c.p,s:c.s};g.push(e);out.push(e);}}
     return out;}
   const zonesKey=t=>t.hand+'\x01'+t.deck+'\x01'+t.disc+'\x01'+t.rem+'\x01'+t.held;
   function mergeZones(l){if(l.length<2)return l;const m=new Map();for(const c of l){const k=zonesKey(c.s);const o=m.get(k);if(o)o.p=qadd(o.p,c.p);else m.set(k,{p:c.p,s:c.s});}return [...m.values()];}
@@ -449,35 +472,40 @@ export function createEngine(data,setup,options={}){
     const a=ceilS(v+t.heat*t.em);
     const mult=STANCE_MULT[t.st]+(isStr(t.st)?t.strB/100:0);
     const b=ceilS(a*mult*(1+t.bonus/100));
-    const g=ceilS(b*cfg.trial);t.score+=g;if(TRACE)t.hits=[...(t.hits||[]),{score:g,...traceInfo(t,ctx)}];
+    const g=ceilS(b*(t.lt?cfg.loop.trials[t.lt-1]:cfg.trial));t.score+=g;if(TRACE)t.hits=[...(t.hits||[]),{score:g,...traceInfo(t,ctx)}];
   }
 
   function setStance(list,target,ctx){
     return each(list,t=>{
       const prev=t.st;
+      if(prev===FULL&&target!==NOST)return one(t);
       if(prev===NON&&isPres(target))return one(t);
+      if(prev===NON&&target===FULL)throw Error('のんびりから全力に入る形（全部の札の点+10）は未対応');
       const next=isPres(target)&&isPres(prev)?K2:isStr(target)&&isStr(prev)?STR2:target;
       t.prev=prev;t.st=next;
-      const pctx={used:ctx.used,phase:ctx.phase,parent:ctx.phase,inCard:ctx.inCard,select:ctx.select};
+      const pctx={used:ctx.used,phase:ctx.phase,parent:ctx.phase,inCard:ctx.inCard,select:ctx.select,direct:!!ctx.resv||(next===FULL&&prev!==FULL)};
       const change=next!==prev&&!(prev===K1&&next===K2)&&!(prev===STR&&next===STR2);
       if(!change)return next!==prev?trigger(one(t),'stanceValueChanged',pctx):one(t);
       if((prev===K1||prev===K2||prev===NON)&&next!==NON){t.uses+=1;addEnthusiasm(t,prev===K1?5:prev===K2?8:10,ctx?{...ctx,phase:'stanceChange'}:null);}
-      const cnt=list=>each(list,u=>{if(isPres(next))u.pT++;else if(isStr(next))u.sT++;else if(next===NON)u.lT++;if(ctx.phase==='processCard')u.dirT++;return one(u);});
+      const cnt=list=>each(list,u=>{if(isPres(next))u.pT++;else if(isStr(next))u.sT++;else if(next===NON)u.lT++;if(ctx.phase==='processCard'||ctx.resv)u.dirT++;return one(u);});
       return trigger(cnt(trigger(one(t),'stanceChanged',pctx)),'stanceValueChanged',pctx);
     });
   }
 
   const PH_CACHE=new Map();
-  function phaseIdx(listId,phases,pk){const k=listId+'|'+pk;let v=PH_CACHE.get(k);if(v===undefined){v=[];effTab[listId].forEach((r,i)=>{if(phases.includes(defs[r.d].phase))v.push(i);});PH_CACHE.set(k,v);}return v;}
+  function phaseIdx(listId,phases,pk){let m=PH_CACHE.get(listId);if(m===undefined){m=new Map();PH_CACHE.set(listId,m);}let v=m.get(pk);if(v===undefined){v=[];effTab[listId].forEach((r,i)=>{if(phases.includes(defs[r.d].phase))v.push(i);});m.set(pk,v);}return v;}
+  const PK_CACHE=new Map();
+  function phaseKey(phase,ty){let o=PK_CACHE.get(phase);if(o===undefined){o={};PK_CACHE.set(phase,o);}const k=ty??'_';let v=o[k];if(v===undefined){const phases=[phase];
+    if(phase==='cardUsed'&&ty==='active')phases.push('activeCardUsed');if(phase==='cardUsed'&&ty==='mental')phases.push('mentalCardUsed');
+    if(phase==='afterCardUsed'&&ty==='active')phases.push('afterActiveCardUsed');if(phase==='afterCardUsed'&&ty==='mental')phases.push('afterMentalCardUsed');
+    v={phases,pk:phases.join(',')};o[k]=v;}return v;}
   function trigger(list,phase,ctx,pre=null){
     if(TRACE){TRACE_VIA.push(phase);try{return trigger0(list,phase,ctx,pre);}finally{TRACE_VIA.pop();}}
     return trigger0(list,phase,ctx,pre);}
   function trigger0(list,phase,ctx,pre=null){
     if(list.length===1&&list[0].s.effs===EMPTY&&list[0].s.ce===EMPTY)return list;
-    const phases=[phase];const ty=ctx.used>=0?types[ctx.used].card.type:null;
-    if(phase==='cardUsed'&&ty==='active')phases.push('activeCardUsed');if(phase==='cardUsed'&&ty==='mental')phases.push('mentalCardUsed');
-    if(phase==='afterCardUsed'&&ty==='active')phases.push('afterActiveCardUsed');if(phase==='afterCardUsed'&&ty==='mental')phases.push('afterMentalCardUsed');
-    const pk=phases.join(',');
+    const {phases,pk}=phaseKey(phase,ctx.used>=0?types[ctx.used].card.type:null);
+    if(list.length===1){const s0=list[0].s;if(!phaseIdx(s0.effs,phases,pk).length&&!phaseIdx(s0.ce,phases,pk).length)return list;}
     return each(list,s=>{
       if(s.effs===EMPTY&&s.ce===EMPTY)return one(s);
       let plan=[];const ord=[];
@@ -489,7 +517,7 @@ export function createEngine(data,setup,options={}){
       let cur=one(s);const em0=s.em,st0=s.sTimes;
       for(let j=0;j<plan.length;j+=2){const field=plan[j]?'ce':'effs',i=plan[j+1];
         cur=each(cur,t=>{const r=effTab[t[field]][i];const node=defs[r.d].node;t.em=1;t.sTimes=0;
-          return runEffectNode(one(t),node,snap??t,{used:ctx.used,phase,parent:ctx.parent,inCard:false,select:ctx.select,recField:field,recIdx:i,src:r.src});});}
+          return runEffectNode(one(t),node,snap??t,{used:ctx.used,phase,parent:ctx.parent,inCard:false,select:ctx.select,recField:field,recIdx:i,src:r.src,direct:ctx.direct,resv:phase==='turn'&&defs[r.d].resv});});}
       if(em0!==1||st0!==0)cur=each(cur,t=>{t.em=em0;t.sTimes=st0;return one(t);});else cur=each(cur,t=>{t.em=1;t.sTimes=0;return one(t);});
       if(plan.includes(1))cur=each(cur,t=>{const a=effTab[t.ce];for(let k=1;k<a.length;k++)if(cmpRec(a[k-1],a[k])>0){t.ce=effId(a.slice().sort(cmpRec));break;}return one(t);});
       return cur;
@@ -503,8 +531,8 @@ export function createEngine(data,setup,options={}){
       if(node.carriedGate&&snap.nco>0)return one(s);
       let sz=snap;if(snap!==s&&(node.cond||node._slot!==undefined)&&!(snap.hand===s.hand&&snap.disc===s.disc&&snap.rem===s.rem&&snap.held===s.held&&snap.deck===s.deck)){sz=clone(snap);sz.hand=s.hand;sz.disc=s.disc;sz.rem=s.rem;sz.held=s.held;sz.deck=s.deck;}
       if(node.cond){const sr=ctx.recField?effTab[snap[ctx.recField]][ctx.recIdx]:null;
-        if(!exprFn(node.cond)(sz,{used:ctx.used,phase:ctx.phase,parent:ctx.parent,rec:sr}))return one(s);}
-      if(options.limitOnCond!==false&&node._slot!==undefined&&r){const g=condGate(node);if(g){const sr=ctx.recField?effTab[snap[ctx.recField]][ctx.recIdx]:null;const c2={used:ctx.used,phase:ctx.phase,parent:ctx.parent,rec:sr};
+        if(!exprFn(node.cond)(sz,{used:ctx.used,phase:ctx.phase,parent:ctx.parent,rec:sr,direct:ctx.direct||ctx.resv}))return one(s);}
+      if(options.limitOnCond!==false&&node._slot!==undefined&&r){const g=condGate(node);if(g){const sr=ctx.recField?effTab[snap[ctx.recField]][ctx.recIdx]:null;const c2={used:ctx.used,phase:ctx.phase,parent:ctx.parent,rec:sr,direct:ctx.direct||ctx.resv};
         if(!g.some(x=>exprFn(x.cond)(sz,c2)))return one(s);}}
       const sn=s===snap&&!node.target&&needsSnap(node.body)?clone(snap):snap;
       if(node._slot!==undefined&&r){const l=r.l.slice();l[node._slot]--;setRec(s,ctx,{d:r.d,l,c:r.c,src:r.src});}
@@ -518,7 +546,7 @@ export function createEngine(data,setup,options={}){
     for(const x of items){
       if(x.kind==='action')cur=action(cur,x,snap,ctx);
       else if(x.kind==='effect'){
-        if(x.phase){if(IN_TURN.has(x.phase)){const d=defOf(x);cur=each(cur,t=>{t.effs=effId([...effTab[t.effs],rec(d)]);return one(t);});}continue;}
+        if(x.phase){if(IN_TURN.has(x.phase)||(cfg.loop&&LOOP_PH.has(x.phase))){loopModsGuard(x);const d=defOf(x);if(x.phase==='turn'&&ctx.inCard&&x.mods?.limit===1)defs[d].resv=true;cur=each(cur,t=>{t.effs=effId([...effTab[t.effs],rec(d)]);return one(t);});}continue;}
         cur=runEffectNode(cur,x,snap,ctx);
       }
     }
@@ -543,10 +571,10 @@ export function createEngine(data,setup,options={}){
         case 'useRandomCardFree':return merge(each(list,s=>pickRandom(s,a.target,['deck','discard','removed','hand'],(t,ty)=>useCard(one(t),ty,{free:true}))));
         case 'addRandomUpgradedSSRCardToHand':return merge(each(list,s=>{if(s.hand.length>=cfg.cap)return one(s);const pool=aojiruPool();const n=pool.length;
           return pool.map((id,i)=>{const t=i===n-1?s:clone(s);t.hand=msAdd(t.hand,typeOf(id));return {p:[1,n],s:t};});}));
-        case 'setScoreBuff':{const v=arg(0);return each(list,t=>{t.bonus+=Math.round(v*100);return one(t);});}
-        case 'setEnthusiasmBuff':{const v=arg(0);return each(list,t=>{t.factor+=Math.round(v*100);return one(t);});}
+        case 'setScoreBuff':{const v=arg(0),n=a.args.length>1?arg(1):undefined;return each(list,t=>{t.bonus+=Math.round(v*100);if(cfg.loop&&n!==undefined)t.bx=bxAddT(t.bx,'b',Math.round(v*100),n);return one(t);});}
+        case 'setEnthusiasmBuff':{const v=arg(0),n=a.args.length>1?arg(1):undefined;return each(list,t=>{t.factor+=Math.round(v*100);if(cfg.loop&&n!==undefined)t.bx=bxAddT(t.bx,'f',Math.round(v*100),n);return one(t);});}
         case 'setEnthusiasmBonus':{const v=arg(0);return each(list,t=>{t.extra+=v;return one(t);});}
-        case 'setStrengthEffectBuff':{const v=arg(0);return each(list,t=>{t.strB+=Math.round(v*100);return one(t);});}
+        case 'setStrengthEffectBuff':{const v=arg(0),n=a.args.length>1?arg(1):undefined;return each(list,t=>{t.strB+=Math.round(v*100);if(cfg.loop&&n!==undefined)t.bx=bxAddT(t.bx,'s',Math.round(v*100),n);return one(t);});}
         case 'setFullPowerChargeBuff':{if(!K.fp)return list;const v=arg(0);return each(list,t=>{t.fpb+=Math.round(v*100);return one(t);});}
         case 'decreaseFullPowerCharge':{if(!K.fp)return list;const v=arg(0);return each(list,t=>{t.fp=Math.max(0,t.fp-v);return one(t);});}
       }
@@ -682,8 +710,224 @@ export function createEngine(data,setup,options={}){
   }
   function endTurn(list){
     const cur=each(list,t=>{t.done=1;return one(t);});
-    return trigger(cur,'endOfTurn',{used:-1,phase:null,parent:null});
+    const r=trigger(cur,'endOfTurn',{used:-1,phase:null,parent:null});
+    if(cfg.loop&&cfg.loop.trials.length)return each(r,t=>{if(t.lt!==0)return one(t);t.key=null;
+      if(cfg.loop.dist===false){const v=Math.floor(loopEndValue(t)+1e-9);t.score+=v;t.lsc=v;if(TRACE)t.hits=[...(t.hits||[]),{score:v,src:'オバドラループ',phase:'loop'}];return one(t);}
+      if(LOOP_PLANS){const P=planListFor(t);if(P.length>1){t.lpc=1;t.key=null;return one(t);}return applyDist(t,P[0]);}
+      return applyDist(t,loopEndDist(t));});
+    return r;
   }
+  function applyDist(t,D){{const out=D.map(([v,p],i)=>{const u=i===D.length-1?t:clone(t);u.score+=v;u.lsc=v;u.key=null;if(TRACE)u.hits=[...(u.hits||[]),{score:v,src:'オバドラループ',phase:'loop'}];return {p,s:u};});return out;}}
+  let LOOP_UNFRESH=false;const bxAddT=(x,f,v,n)=>bxAdd(x,f,v,LOOP_UNFRESH?n-1:n);
+  function startNextTurn(s0){LOOP_UNFRESH=true;try{return startNextTurn0(s0);}finally{LOOP_UNFRESH=false;}}
+  function startNextTurn0(s0){const t=clone(s0);t.lsc=0;t.lpc=0;t.disc=msMerge(t.disc,t.hand);t.hand='';t.lt++;t.heat=0;t.uses=1;t.done=0;t.turnUsed=0;t.em=1;t.sTimes=0;t.usedTy=-1;t.prev=NONE;
+    if(t.bx){const out=[];for(const [f,v,n] of bxParse(t.bx)){if(n<=0){if(f==='f')t.factor-=v;else if(f==='b')t.bonus-=v;else t.strB-=v;}else out.push([f,v,n-1]);}t.bx=bxOf(out);}
+    const ctx={used:-1,phase:null,parent:null};let cur=one(t);
+    cur=each(cur,u=>u.st===FULL?setStance(one(u),NOST,ctx):one(u));
+    cur=each(cur,u=>{if(u.fp>=10-1e-9){u.fp-=10;return setStance(one(u),FULL,ctx);}return one(u);});
+    cur=trigger(trigger(cur,'beforeStartOfTurn',ctx),'startOfTurn',ctx);
+    for(let i=0;i<cfg.loop.draw;i++)cur=merge(each(cur,drawOne));
+    cur=each(cur,u=>{if(u.st!==FULL)return one(u);u.uses+=1;while(u.held.length&&u.hand.length<cfg.cap){u.hand=msAdd(u.hand,u.held.charCodeAt(0)-BASE);u.held=u.held.slice(1);}return one(u);});
+    const nTurn=u=>effTab[u.effs].filter(r=>defs[r.d].phase==='turn').length,n0=nTurn(t);
+    cur=trigger(cur,'afterStartOfTurn',ctx);for(const c of cur)if(nTurn(c.s)>n0)throw Error('オバドラループ：ターンの始めに「次のターン」の効果を登録する形は未対応です');
+    cur=trigger(cur,'turn',ctx);cur=trigger(cur,'everyTurn',ctx);
+    const m=new Map();for(const c of cur){checkSelfGrowth(c.s);const k=key(c.s),mk=k+'\x0f'+c.s.score;const o=m.get(mk);if(o)o.p=qadd(o.p,c.p);else{c.s.key=k;m.set(mk,{p:c.p,s:c.s});}}
+    return [...m.values()];}
+  const LOOP_IDS=new Set(setup.loop?.cards??[702,703,576,577,590,591,773,774,23]);
+  const loopTy=new Map();const isLoopTy=ty=>{let v=loopTy.get(ty);if(v===undefined){const c=types[ty].card;v=LOOP_IDS.has(c.variantOf??c.id);loopTy.set(ty,v);}return v;};
+  function loopOnly(s){const z=s.hand+s.disc+s.held+beliefs[s.deck].content;for(let i=0;i<z.length;i++)if(!isLoopTy(z.charCodeAt(i)-BASE))return false;return true;}
+  let MEMO_W=0,MEMO_CLEARS=0,EXACT_HEAVY=false;const MEMO_MAX=setup.loop?.memoMax??1.5e6;
+  function memoEvict(){for(const X of [LB_MEMO,SURE_MEMO,REACH_MEMO,DIST_MEMO,LMAX_MEMO,RDIST_MEMO,...GREEDY_MEMO,...GSURE_MEMO,...GREACH_MEMO])X.clear();MEMO_CLEARS++;MEMO_W=LOOP_MEMO.size;
+    if(MEMO_W>MEMO_MAX*0.8||MEMO_CLEARS>=8){LOOP_MEMO.clear();MEMO_W=0;EXACT_HEAVY=true;}}
+  function memoSet(M,k,v,w=1){if(MEMO_W+w>MEMO_MAX)memoEvict();M.set(k,v);MEMO_W+=w;}
+  const END_REC=new Map();
+  let EXACT_END_MS=setup.loop?.exactEndMs??Infinity,EXACT_BUDGET=setup.loop?.exactSearchMs??Infinity,EXACT_SPENT=0,EXACT_CUT=0;
+  function exactOr(k,wantExact,exactFn,greedyFn){if(!wantExact)return greedyFn();const r=END_REC.get(k);if(r!==undefined)return r;if(EXACT_HEAVY)return greedyFn();
+    const t0=Date.now(),prev=LOOP_DEADLINE,lim=Math.min(EXACT_END_MS,EXACT_BUDGET-EXACT_SPENT);let v;
+    if(Number.isFinite(lim)){const d=t0+Math.max(1,lim);LOOP_DEADLINE=prev?Math.min(prev,d):d;}
+    try{v=exactFn();}catch(e){if(e.message!=='LOOP_TIME'||(prev&&Date.now()>prev))throw e;LOOP_DEADLINE=0;v=greedyFn();EXACT_CUT++;}finally{LOOP_DEADLINE=prev;}
+    EXACT_SPENT+=Date.now()-t0;if(EXACT_SPENT>EXACT_BUDGET)EXACT_HEAVY=true;END_REC.set(k,v);return v;}
+  const LOOP_MEMO=new Map(),LB_MEMO=new Map();let LB_LEFT=0,LOOP_DEADLINE=0,LOOP_TICK=0;
+  const LEFT_CANDS=new Map(),STOP_CANDS=new Map(),LOOP_OVR=new Map();let LOOP_COLLECT=false;
+  const LOOP_STATS={ends:0,onlyEnds:0};
+  const CAND_MAX=setup.loop?.candMax??40000;const CAND_FLOOR=new Map();
+  function candAdd(M,k,t,acc){const o=M.get(k);if(o){if(acc>o.acc)o.acc=acc;return;}if(acc<(CAND_FLOOR.get(M)??-Infinity))return;
+    if(M.size>=CAND_MAX){const a=[...M.entries()].sort((x,y)=>y[1].acc-x[1].acc).slice(0,CAND_MAX>>1);M.clear();for(const [kk,v] of a)M.set(kk,v);const fl=a.at(-1)[1].acc;CAND_FLOOR.set(M,fl);if(acc<fl)return;}
+    M.set(k,{s:clone(t),acc});}
+
+  let LOOP_ACTIVE=true;
+  const LOOP_ORDER=[[702,703],[576,577,590,591],[773,774],[23]];const loopRank=new Map();
+  const rankTy=ty=>{let v=loopRank.get(ty);if(v===undefined){const c=types[ty].card,id=c.variantOf??c.id;v=LOOP_ORDER.findIndex(g=>g.includes(id));if(v<0)v=99;loopRank.set(ty,v);}return v;};
+  const GREEDY_POLS=6;const GREEDY_MEMO=[0,1,2,3,4,5].map(()=>new Map());
+  const rankP=(ty,pol,s)=>{const r=rankTy(ty);if(pol===5&&r===99)return -1;if(pol===2||(pol===1&&s.uses===1)){if(r===2)return 0.5;}return r;};
+  function greedyAction(s,pol=0){let best=null,br=99;const cs=choices(s);
+    if((pol===3&&s.lt===cfg.loop.trials.length)||(pol===4&&s.lt===1)){const d=cs.find(a=>a.type==='drink'&&!a.select);if(d)return d;}
+    for(const a of cs)if(a.type==='card'&&!a.select){const r=rankP(a.ty,pol,s);if(r<br){br=r;best=a;}}
+    return best??{type:'endTurn',name:'ターン終了'};}
+  function loopGreedy(s,np=cfg.loop.greedyPols??GREEDY_POLS){let v=0;for(const p of polOrder(s)){if(p>=np)continue;if((p===3||p===4)&&!s.drinks.length)continue;v=Math.max(v,loopGreedyP(s,p));}return v;}
+  function loopGreedyP(s,pol){if(s.done&&s.lt>=cfg.loop.trials.length)return 0;
+    const M=GREEDY_MEMO[pol];const k=s.done?endKey(s):s.key??(s.key=key(s));const m=M.get(k);if(m!==undefined)return m;let v=0;if(LOOP_DEADLINE&&(++LOOP_TICK&255)===0&&Date.now()>LOOP_DEADLINE)throw Error('LOOP_TIME');const tr=TRACE;TRACE=false;
+    try{if(s.done){for(const b of startNextTurn(s))v+=b.p[0]/b.p[1]*(b.s.score-s.score+loopGreedyP(b.s,pol));}
+      else{const a=greedyAction(s,pol);for(const b of transition(s,a).branches)v+=b.p[0]/b.p[1]*(b.s.score-s.score+loopGreedyP(b.s,pol));}}
+    finally{TRACE=tr;}
+    memoSet(M,k,v);return v;}
+  const ONLY_CANDS=new Map();
+  function keyNoLsc(t){if(!t.lsc)return t.key??(t.key=key(t));const l=t.lsc;t.lsc=0;const k=key(t);t.lsc=l;return k;}
+  const ovrMean=o=>Array.isArray(o)?o.reduce((a,[v,p])=>a+v*p[0]/p[1],0):o;
+  function loopEndValue(t){if(!LOOP_ACTIVE)return 0;LOOP_STATS.ends++;
+    if(LOOP_OVR.size){const o=LOOP_OVR.get(keyNoLsc(t));if(o!==undefined)return ovrMean(o);}
+    if(loopOnly(t)){LOOP_STATS.onlyEnds++;
+      if(LOOP_COLLECT)candAdd(ONLY_CANDS,t.key??(t.key=key(t)),t,CUR_BASE+t.score);
+      return exactOr('v'+keyNoLsc(t),cfg.loop.inner==='exact'||cfg.loop.inner==='exactSmall',()=>loopValue(t),()=>loopGreedy(t));}const k=keyNoLsc(t);const o=LOOP_OVR.get(k);if(o!==undefined)return ovrMean(o);
+    if(LOOP_COLLECT)candAdd(LEFT_CANDS,k,t,CUR_BASE+t.score);
+    if(cfg.loop.leftoverBudget===0&&cfg.loop.leftoverMax>0&&nonLoopCount(t)<=cfg.loop.leftoverMax)return exactOr('v'+k,cfg.loop.inner==='exactSmall',()=>loopValue(t),()=>loopGreedy(t));
+    LB_LEFT=cfg.loop.leftoverBudget;return loopValueLB(t);}
+  function nonLoopCount(s){const z=s.hand+s.disc+s.held+beliefs[s.deck].content;let n=0;for(let i=0;i<z.length;i++)if(!isLoopTy(z.charCodeAt(i)-BASE))n++;return n;}
+  function loopOptimistic(s0){const t=clone(s0);const f=z=>{let o='';for(let i=0;i<z.length;i++)if(isLoopTy(z.charCodeAt(i)-BASE))o+=z[i];return o;};
+    t.hand=f(t.hand);t.disc=f(t.disc);t.held=f(t.held);t.deck=allStars(f(beliefs[t.deck].content));t.key=key(t);return loopValue(t);}
+  function endKey(s){const h=s.heat,u=s.uses,p=s.prev,tu=s.turnUsed,l=s.lsc,lp=s.lpc;s.heat=0;s.uses=0;s.prev=NONE;s.turnUsed=0;s.lsc=0;s.lpc=0;const k='E'+key(s);s.heat=h;s.uses=u;s.prev=p;s.turnUsed=tu;s.lsc=l;s.lpc=lp;return k;}
+  function loopValue(s){if(s.done&&s.lt>=cfg.loop.trials.length)return 0;
+    const k=s.done?endKey(s):s.key??(s.key=key(s));let v=LOOP_MEMO.get(k);if(v!==undefined)return v.v;
+    if(LOOP_DEADLINE&&(++LOOP_TICK&255)===0&&Date.now()>LOOP_DEADLINE)throw Error('LOOP_TIME');
+    const tr=TRACE;TRACE=false;
+    try{if(s.done){v={v:0,a:null};for(const b of startNextTurn(s))v.v+=b.p[0]/b.p[1]*(b.s.score-s.score+loopValue(b.s));}
+      else{v={v:-Infinity,a:null};for(const a of loopChoices(s)){let e=0;for(const b of transition(s,a).branches)e+=b.p[0]/b.p[1]*(b.s.score-s.score+loopValue(b.s));if(e>v.v+1e-9)v={v:e,a};}}}
+    finally{TRACE=tr;}
+    memoSet(LOOP_MEMO,k,v);return v.v;}
+  function loopValueLB(s){if(s.done&&s.lt>=cfg.loop.trials.length)return 0;
+    const k=s.key??(s.key=key(s));let v=LB_MEMO.get(k);if(v!==undefined)return v.v;
+    if(LB_LEFT<=0)return 0;LB_LEFT--;
+    const tr=TRACE;TRACE=false;
+    try{if(s.done){v={v:0,a:null};for(const b of startNextTurn(s))v.v+=b.p[0]/b.p[1]*(b.s.score-s.score+loopValueLB(b.s));}
+      else{v={v:0,a:{type:'endTurn',name:'ターン終了'}};for(const a of loopChoices(s)){let e=0;for(const b of transition(s,a).branches)e+=b.p[0]/b.p[1]*(b.s.score-s.score+loopValueLB(b.s));if(e>v.v+1e-9)v={v:e,a};}}}
+    finally{TRACE=tr;}
+    memoSet(LB_MEMO,k,v);return v.v;}
+  const SURE_MEMO=new Map();
+  function loopSure(s){if(s.done&&s.lt>=cfg.loop.trials.length)return 0;
+    const k=s.done?endKey(s):s.key??(s.key=key(s));let v=SURE_MEMO.get(k);if(v!==undefined)return v;
+    if(LOOP_DEADLINE&&(++LOOP_TICK&255)===0&&Date.now()>LOOP_DEADLINE)throw Error('LOOP_TIME');
+    const tr=TRACE;TRACE=false;
+    try{if(s.done){v=Infinity;for(const b of startNextTurn(s))v=Math.min(v,b.s.score-s.score+loopSure(b.s));if(v===Infinity)v=0;}
+      else{v=-Infinity;for(const a of loopChoices(s)){let e=Infinity;for(const b of transition(s,a).branches)e=Math.min(e,b.s.score-s.score+loopSure(b.s));if(e>v)v=e;}}}
+    finally{TRACE=tr;}
+    memoSet(SURE_MEMO,k,v);return v;}
+  const REACH_MEMO=new Map();
+  function loopReach(s,need){if(need<=0)return 1;if(s.done&&s.lt>=cfg.loop.trials.length)return 0;
+    const k=(s.done?endKey(s):s.key??(s.key=key(s)))+'#'+need;let v=REACH_MEMO.get(k);if(v!==undefined)return v;
+    if(LOOP_DEADLINE&&(++LOOP_TICK&255)===0&&Date.now()>LOOP_DEADLINE)throw Error('LOOP_TIME');
+    const tr=TRACE;TRACE=false;
+    try{if(s.done){v=0;for(const b of startNextTurn(s))v+=b.p[0]/b.p[1]*loopReach(b.s,need-(b.s.score-s.score));}
+      else{v=0;for(const a of loopChoices(s)){let e=0;for(const b of transition(s,a).branches)e+=b.p[0]/b.p[1]*loopReach(b.s,need-(b.s.score-s.score));if(e>v)v=e;if(v>=1-1e-12)break;}}}
+    finally{TRACE=tr;}
+    memoSet(REACH_MEMO,k,v);return v;}
+  function loopReachExact(s,need,maxMs=Infinity){if(!cfg.loop)return need<=0?1:0;LOOP_DEADLINE=Number.isFinite(maxMs)?Date.now()+maxMs:0;
+    try{return loopReach(s,need);}catch(e){if(e.message==='LOOP_TIME')return null;throw e;}finally{LOOP_DEADLINE=0;}}
+  const GSURE_MEMO=[0,1,2,3,4,5].map(()=>new Map());
+  function greedySureP(s,pol){if(s.done&&s.lt>=cfg.loop.trials.length)return 0;
+    const M=GSURE_MEMO[pol];const k=s.done?endKey(s):s.key??(s.key=key(s));const m=M.get(k);if(m!==undefined)return m;let v=Infinity;const tr=TRACE;TRACE=false;
+    try{if(s.done){for(const b of startNextTurn(s))v=Math.min(v,b.s.score-s.score+greedySureP(b.s,pol));}
+      else{const a=greedyAction(s,pol);for(const b of transition(s,a).branches)v=Math.min(v,b.s.score-s.score+greedySureP(b.s,pol));}}
+    finally{TRACE=tr;}
+    if(v===Infinity)v=0;memoSet(M,k,v);return v;}
+  const GREACH_MEMO=[0,1,2,3,4,5].map(()=>new Map());
+  function greedyReachP(s,need,pol){if(need<=0)return 1;if(s.done&&s.lt>=cfg.loop.trials.length)return 0;
+    const M=GREACH_MEMO[pol];const k=(s.done?endKey(s):s.key??(s.key=key(s)))+'#'+need;const m=M.get(k);if(m!==undefined)return m;let v=0;if(LOOP_DEADLINE&&(++LOOP_TICK&255)===0&&Date.now()>LOOP_DEADLINE)throw Error('LOOP_TIME');const tr=TRACE;TRACE=false;
+    try{if(s.done){for(const b of startNextTurn(s))v+=b.p[0]/b.p[1]*greedyReachP(b.s,need-(b.s.score-s.score),pol);}
+      else{const a=greedyAction(s,pol);for(const b of transition(s,a).branches)v+=b.p[0]/b.p[1]*greedyReachP(b.s,need-(b.s.score-s.score),pol);}}
+    finally{TRACE=tr;}
+    memoSet(M,k,v);return v;}
+  const polOrder=s=>loopOnly(s)?[0,1,2,3,4]:[5,0,1,2,3,4];
+  function loopGreedyReach(s,need){let v=0;for(const p of polOrder(s)){if((p===3||p===4)&&!s.drinks.length)continue;v=Math.max(v,greedyReachP(s,need,p));if(v>=1-1e-12)break;}return v;}
+  function loopGreedySure(s){let v=0;for(let p=0;p<GREEDY_POLS;p++){if((p===3||p===4)&&!s.drinks.length)continue;if(p===5&&loopOnly(s))continue;v=Math.max(v,greedySureP(s,p));}return v;}
+  function timed(fn,maxMs){if(!cfg.loop)return fn();LOOP_DEADLINE=Number.isFinite(maxMs)?Date.now()+Math.max(1,maxMs):0;try{return fn();}catch(e){if(e.message==='LOOP_TIME')return null;throw e;}finally{LOOP_DEADLINE=0;}}
+  function bestSoFar(s,ms,f,isProb){const end=Date.now()+Math.max(1,ms);let best=null;
+    for(const p of polOrder(s)){if((p===3||p===4)&&!s.drinks.length)continue;const left=end-Date.now();if(left<=0)break;const v=timed(()=>f(p),left);if(v===null)break;
+      if(best===null||v>best)best=v;if(isProb&&best>=1-1e-12)break;}
+    return best===null?null:isProb?best:Math.floor(best+1e-9);}
+  function loopSureExact(s,maxMs=Infinity){if(!cfg.loop)return 0;LOOP_DEADLINE=Number.isFinite(maxMs)?Date.now()+maxMs:0;
+    try{return Math.floor(loopSure(s)+1e-9);}catch(e){if(e.message==='LOOP_TIME')return null;throw e;}finally{LOOP_DEADLINE=0;}}
+  const distAdd=(m,v,p)=>{const o=m.get(v);m.set(v,o?qadd(o,p):p);};
+  function distMerge(parts){const m=new Map();for(const [p,g,D] of parts)for(const [v,q2] of D)distAdd(m,v+g,qmul(p,q2));return [...m.entries()].sort((a,b)=>a[0]-b[0]);}
+  const DIST_MEMO=new Map();
+  function loopDist(s,pol){if(s.done&&s.lt>=cfg.loop.trials.length)return [[0,ONE]];
+    const k=pol+'|'+(s.done?endKey(s):s.key??(s.key=key(s)));let v=DIST_MEMO.get(k);if(v)return v;const tr=TRACE;TRACE=false;
+    try{if(s.done)v=distMerge(startNextTurn(s).map(b=>[b.p,b.s.score-s.score,loopDist(b.s,pol)]));
+      else{let a;if(pol==='exact'){loopValue(s);a=LOOP_MEMO.get(s.key??(s.key=key(s)))?.a??{type:'endTurn',name:'ターン終了'};}else a=greedyAction(s,pol);
+        v=distMerge(transition(s,a).branches.map(b=>[b.p,b.s.score-s.score,loopDist(b.s,pol)]));}}
+    finally{TRACE=tr;}
+    memoSet(DIST_MEMO,k,v,1+v.length);return v;}
+  function distCoarsen(D,max){if(D.length<=max)return D;const tot=D.reduce((a,[,p])=>a+p[0]/p[1],0);const out=[];let cur=null,acc=0,lim=tot/max;
+    for(const [v,p] of D){if(!cur){cur=[v,p];}else cur[1]=qadd(cur[1],p);acc+=p[0]/p[1];if(acc>=lim*(out.length+1)-1e-12&&out.length<max-1){out.push(cur);cur=null;}}
+    if(cur)out.push(cur);return out;}
+  function bestGreedyPol(s){let bp=0,bv=-1;for(let p=0;p<GREEDY_POLS;p++){if((p===3||p===4)&&!s.drinks.length)continue;if(p===5&&loopOnly(s))continue;const v=loopGreedyP(s,p);if(v>bv+1e-9){bv=v;bp=p;}}return bp;}
+  let LOOP_PLANS=!!setup.loop?.plans;const PLAN_LEVELS=setup.loop?.planLevels??1;const PLAN_GREEDY=setup.loop?.planGreedy??true;
+  function keyNoLpc(t){if(!t.lpc)return t.key??(t.key=key(t));t.lpc=0;const k=key(t);t.lpc=1;return k;}
+  function planListFor(t){const k=keyNoLpc(t);
+    if(LOOP_OVR.size&&LOOP_OVR.has(k))return [loopEndDist(t)];
+    const only=loopOnly(t),ex=cfg.loop.inner==='exact'||cfg.loop.inner==='exactSmall';
+    const elig=only?ex:(cfg.loop.inner==='exactSmall'&&cfg.loop.leftoverBudget===0&&cfg.loop.leftoverMax>0&&nonLoopCount(t)<=cfg.loop.leftoverMax);
+    if(!elig)return [loopEndDist(t)];
+    const r=END_REC.get('P'+k);if(r!==undefined)return r;
+    if(LOOP_COLLECT)candAdd(only?ONLY_CANDS:LEFT_CANDS,k,t,CUR_BASE+t.score);LOOP_STATS.ends++;if(only)LOOP_STATS.onlyEnds++;
+    const cz=D=>distCoarsen(D.map(([v,p])=>[Math.floor(v+1e-9),p]),cfg.loop.maxOutcomes??16);
+    return exactOr('P'+k,true,()=>{try{return buildPlans(t,'P'+k).map(cz);}catch(e){if(e.message!=='TALOS_RATIONAL_OVERFLOW')throw e;return [[[Math.floor(loopGreedySure(t)+1e-9),ONE]]];}},
+      ()=>{try{return [cz(loopDist(t,bestGreedyPol(t)))];}catch(e){if(e.message!=='TALOS_RATIONAL_OVERFLOW')throw e;return [[[Math.floor(loopGreedySure(t)+1e-9),ONE]]];}});}
+  let PLAN_BUILT=0,PLAN_MULTI=0;
+  const PLAN_META=new Map();
+  function buildPlans(t,k){PLAN_BUILT++;const D0=loopDist(t,'exact');const out=[D0],seen=new Set([JSON.stringify(D0)]),meta=[{kind:'exact'}];PLAN_META.set(k,meta);
+    if(PLAN_GREEDY)for(let p=0;p<GREEDY_POLS;p++){if((p===3||p===4)&&!t.drinks.length)continue;if(p===5&&loopOnly(t))continue;const D=loopDist(t,p);const j=JSON.stringify(D);if(!seen.has(j)){seen.add(j);out.push(D);meta.push({kind:'greedy',pol:p});}}
+    if(EXACT_SPENT>EXACT_BUDGET*0.5){if(out.length>1)PLAN_MULTI++;return out;}
+    const mean=D0.reduce((a,[v,p])=>a+v*p[0]/p[1],0);const M=loopMaxPts(t);if(D0[D0.length-1][0]>=M-1e-9){if(out.length>1)PLAN_MULTI++;return out;}
+    const lv=[M,...D0.map(([v])=>v).filter(v=>v>mean+1e-9&&v<M).sort((a,b)=>b-a)];const levels=[...new Set(lv.map(v=>Math.ceil(v-1e-9)))].slice(0,PLAN_LEVELS);
+    for(const n of levels){const D=distReach(t,n);const j=JSON.stringify(D);if(!seen.has(j)){seen.add(j);out.push(D);meta.push({kind:'reach',need:n});}}
+    if(out.length>1)PLAN_MULTI++;return out;}
+  const LMAX_MEMO=new Map();
+  function loopMaxPts(s){if(s.done&&s.lt>=cfg.loop.trials.length)return 0;const k=s.done?endKey(s):s.key??(s.key=key(s));let v=LMAX_MEMO.get(k);if(v!==undefined)return v;
+    if(LOOP_DEADLINE&&(++LOOP_TICK&255)===0&&Date.now()>LOOP_DEADLINE)throw Error('LOOP_TIME');const tr=TRACE;TRACE=false;
+    try{v=0;if(s.done){for(const b of startNextTurn(s))v=Math.max(v,b.s.score-s.score+loopMaxPts(b.s));}
+      else for(const a of loopChoices(s))for(const b of transition(s,a).branches)v=Math.max(v,b.s.score-s.score+loopMaxPts(b.s));}finally{TRACE=tr;}
+    memoSet(LMAX_MEMO,k,v);return v;}
+  const RDIST_MEMO=new Map();
+  function distReach(s,need){if(s.done&&s.lt>=cfg.loop.trials.length)return [[0,ONE]];if(need<=0)return loopDist(s,'exact');
+    const k=(s.done?endKey(s):s.key??(s.key=key(s)))+'#'+need;let v=RDIST_MEMO.get(k);if(v)return v;
+    if(LOOP_DEADLINE&&(++LOOP_TICK&255)===0&&Date.now()>LOOP_DEADLINE)throw Error('LOOP_TIME');const tr=TRACE;TRACE=false;
+    try{if(s.done)v=distMerge(startNextTurn(s).map(b=>{const g=b.s.score-s.score;return [b.p,g,distReach(b.s,need-g)];}));
+      else{let ba=null,bv=-1;for(const a of loopChoices(s)){let e=0;for(const b of transition(s,a).branches)e+=b.p[0]/b.p[1]*loopReach(b.s,need-(b.s.score-s.score));if(e>bv+1e-12){bv=e;ba=a;}}
+        v=distMerge(transition(s,ba).branches.map(b=>{const g=b.s.score-s.score;return [b.p,g,distReach(b.s,need-g)];}));}}finally{TRACE=tr;}
+    memoSet(RDIST_MEMO,k,v,1+v.length);return v;}
+  function loopEndDist(t){const k=t.key??(t.key=key(t));
+    if(LOOP_OVR.size){const o=LOOP_OVR.get(k);if(o!==undefined)return Array.isArray(o)?o:[[Math.floor(o+1e-9),ONE]];}
+    if(!LOOP_ACTIVE)return [[0,ONE]];LOOP_STATS.ends++;
+    let D;try{
+      if(loopOnly(t)){LOOP_STATS.onlyEnds++;
+        if(LOOP_COLLECT)candAdd(ONLY_CANDS,k,t,CUR_BASE+t.score);
+        D=exactOr('d'+k,cfg.loop.inner==='exact'||cfg.loop.inner==='exactSmall',()=>loopDist(t,'exact'),()=>loopDist(t,bestGreedyPol(t)));}
+      else{if(LOOP_COLLECT)candAdd(LEFT_CANDS,k,t,CUR_BASE+t.score);
+        if(cfg.loop.leftoverBudget===0&&cfg.loop.leftoverMax>0&&nonLoopCount(t)<=cfg.loop.leftoverMax)D=exactOr('d'+k,cfg.loop.inner==='exactSmall',()=>loopDist(t,'exact'),()=>loopDist(t,bestGreedyPol(t)));
+        else if(cfg.loop.leftoverBudget>0){LB_LEFT=cfg.loop.leftoverBudget;D=[[Math.floor(loopValueLB(t)+1e-9),ONE]];}
+        else D=[[0,ONE]];}
+    }catch(e){if(e.message!=='TALOS_RATIONAL_OVERFLOW')throw e;D=[[Math.floor(loopGreedySure(t)+1e-9),ONE]];}
+    return distCoarsen(D.map(([v,p])=>[Math.floor(v+1e-9),p]),cfg.loop.maxOutcomes??16);}
+  function loopExact(s,maxMs=Infinity){if(!cfg.loop)return 0;LOOP_DEADLINE=Number.isFinite(maxMs)?Date.now()+maxMs:0;
+    try{return Math.floor(loopValue(s)+1e-9);}catch(e){if(e.message==='LOOP_TIME')return null;throw e;}finally{LOOP_DEADLINE=0;}}
+  const loopChoices=s=>{const cs=choices(s);if(!cs.some(a=>a.type==='endTurn'))cs.push({type:'endTurn',name:'ターン終了'});return cs;};
+  function loopPlan(s0,opts={}){if(!cfg.loop)return null;if(!s0.key)s0.key=key(s0);
+    const desc=opts.plan>0&&s0.lpc?PLAN_META.get('P'+keyNoLpc(s0))?.[opts.plan]??null:null;
+    if(desc)return loopPlanBy(s0,desc,opts.plan);const only=loopOnly(s0);let v0=only?loopValue(s0):loopExact(s0,opts.maxMs??10000);const v0Exact=v0!==null;if(v0===null){LB_LEFT=cfg.loop.leftoverBudget;v0=loopValueLB(s0);}let s=s0;const turns=[];let cur=null,random=false;
+    while(true){if(s.done){if(s.lt>=cfg.loop.trials.length)break;const bs=startNextTurn(s);if(bs.length>1)random=true;const b=bs.reduce((x,y)=>y.p[0]/y.p[1]>x.p[0]/x.p[1]?y:x);
+        cur={turn:b.s.lt,trial:cfg.loop.trials[b.s.lt-1],hand:ms(b.s.hand),actions:[],score:b.s.score-s.score};turns.push(cur);s=b.s;continue;}
+      let a=(LOOP_MEMO.get(s.key)??LB_MEMO.get(s.key))?.a;if(!a&&v0Exact){loopValue(s);a=LOOP_MEMO.get(s.key)?.a;}if(!a)break;const bs=transition(s,a).branches;if(bs.length>1)random=true;const b=bs.reduce((x,y)=>y.p[0]/y.p[1]>x.p[0]/x.p[1]?y:x);
+      cur.actions.push({name:a.name,score:b.s.score-s.score});cur.score+=b.s.score-s.score;s=b.s;}
+    return {turns,total:turns.reduce((x,y)=>x+y.score,0),value:Math.floor(v0+1e-9),exact:LOOP_MEMO.has(s0.done?endKey(s0):s0.key),loopOnly:only,random};}
+  function loopPlanBy(s0,desc,i){let s=s0,got=0;const turns=[];let cur=null,random=false;
+    const pick=s=>{if(desc.kind==='greedy')return greedyAction(s,desc.pol);const need=desc.need-got;
+      if(need<=0){loopValue(s);return LOOP_MEMO.get(s.key??(s.key=key(s)))?.a??{type:'endTurn',name:'ターン終了'};}
+      let ba=null,bv=-1;for(const a of loopChoices(s)){let e=0;for(const b of transition(s,a).branches)e+=b.p[0]/b.p[1]*loopReach(b.s,need-(b.s.score-s.score));if(e>bv+1e-12){bv=e;ba=a;}}return ba;};
+    while(true){if(s.done){if(s.lt>=cfg.loop.trials.length)break;const bs=startNextTurn(s);if(bs.length>1)random=true;const b=bs.reduce((x,y)=>y.p[0]/y.p[1]>x.p[0]/x.p[1]?y:x);
+        cur={turn:b.s.lt,trial:cfg.loop.trials[b.s.lt-1],hand:ms(b.s.hand),actions:[],score:b.s.score-s.score};turns.push(cur);got+=b.s.score-s.score;s=b.s;continue;}
+      const a=pick(s);if(!a)break;const bs=transition(s,a).branches;if(bs.length>1)random=true;const b=bs.reduce((x,y)=>y.p[0]/y.p[1]>x.p[0]/x.p[1]?y:x);
+      cur.actions.push({name:a.name,score:b.s.score-s.score});cur.score+=b.s.score-s.score;got+=b.s.score-s.score;s=b.s;}
+    return {turns,total:turns.reduce((x,y)=>x+y.score,0),value:null,exact:false,loopOnly:loopOnly(s0),random,plan:i,planKind:desc.kind};}
   function useDrink(s,a){
     const dr=data.drinks.get(a.id);const ctx={used:-1,phase:'drink',parent:null,select:a.select||null,noSelect:!!a.noSelect,inCard:false,drinkName:dr.name};
     const i=s.drinks.indexOf(C(BASE+a.id));s.drinks=s.drinks.slice(0,i)+s.drinks.slice(i+1);
@@ -703,7 +947,8 @@ export function createEngine(data,setup,options={}){
   function selOf(ty){const t=types[ty];if(t.sel===undefined)t.sel=findSelect(t.card.actions,t.card.name);return t.sel;}
   const drinkSel=new Map();
   function choices(s){
-    if(s.done)return [];
+    if(s.done){if(s.lpc){const P=planListFor(s);const mt=PLAN_META.get('P'+keyNoLpc(s));const nm=(i,d)=>!d||d.kind==='exact'?(i===0?'ループ：平均が最大の打ち方':'ループ：打ち方'+i):d.kind==='greedy'?'ループ：決まった順の打ち方（'+['オバドラ→固有→エンテイ→眠気','行動1回ならエンテイを先に','エンテイを固有より先に','ドリンクを最後のターンに','ドリンクを最初のターンに','ほかの札を先に'][d.pol]+'）':'ループ：'+d.need+'点を狙う打ち方';
+      return P.map((_,i)=>({type:'loopPlan',i,name:nm(i,mt?.[i])}));}return [];}
     const out=[];
     if(s.uses>0){
       msRuns(s.hand,ty=>{if(!usableCard(s,ty))return;if(K.fp&&s.fp<fpCost(ty))return;const c=types[ty].card;const sel=selOf(ty);
@@ -722,20 +967,34 @@ export function createEngine(data,setup,options={}){
         if(sel){const opts=selectable(s,sel.target);if(opts.length)for(const x of opts)out.push({type:'drink',id,name:dr.name,select:x});else out.push({type:'drink',id,name:dr.name,noSelect:true});}
         else out.push({type:'drink',id,name:dr.name});}}
     }
-    if(hasEnd(s.effs)||hasEnd(s.ce))out.push({type:'endTurn',name:'ターン終了'});
+    if(hasEnd(s.effs)||hasEnd(s.ce)||(cfg.loop&&cfg.loop.trials.length&&(s.lt>0||LOOP_ACTIVE&&(LOOP_OVR.size>0||cfg.loop.leftoverBudget>0||loopOnly(s)||(cfg.loop.leftoverMax>0&&nonLoopCount(s)<=cfg.loop.leftoverMax)))))out.push({type:'endTurn',name:'ターン終了'});
+    else if(LOOP_COLLECT&&s.lt===0)candAdd(STOP_CANDS,s.key??key(s),s,s.acc);
     return out;
   }
 
-  function transition(s0,a){
+  let CUR_BASE=0;
+  function transition(s0,a){const pb=CUR_BASE;CUR_BASE=s0.acc-s0.score;try{const r=transition0(s0,a);if(cfg.loop)for(const b of r.branches)b.s.acc=s0.acc+(b.s.score-s0.score);return r;}finally{CUR_BASE=pb;}}
+  function transition0(s0,a){
     const s=clone(s0);let cur;
     if(a.type==='card')cur=useCard(one(s),a.ty,{from:'hand',select:a.select||null,noSelect:!!a.noSelect});
     else if(a.type==='drink')cur=useDrink(s,a);
     else if(a.type==='endTurn')cur=endTurn(one(s));
+    else if(a.type==='loopPlan'){const P=planListFor(s);if(!(a.i>=0&&a.i<P.length))throw Error('ループの打ち方の番号が範囲外: '+a.i);s.lpc=0;s.key=null;cur=applyDist(s,P[a.i]);}
     else throw Error('未対応の行動: '+a.type);
     for(const c of cur)checkSelfGrowth(c.s);
     if(cur.length===1){const b=cur[0];b.s.key=key(b.s);if(b.s.hand.length>cfg.cap)throw Error('手札上限を超えました');return {branches:[b]};}
     const m=new Map();
-    for(const c of cur){const k=key(c.s);const o=m.get(k);if(o)o.p=qadd(o.p,c.p);else{c.s.key=k;m.set(k,{p:c.p,s:c.s});}}
+    for(const c of cur){
+      const k=key(c.s);
+      const outcome=c.s.score+'|'+k;
+      const prior=m.get(outcome);
+      if(prior){
+        combineProbability(prior,c);
+      }else{
+        c.s.key=k;
+        m.set(outcome,{p:c.p,s:c.s});
+      }
+    }
     const out=[...m.values()];
     for(const b of out)if(b.s.hand.length>cfg.cap)throw Error('手札上限を超えました');
     out.sort((x,y)=>x.s.key<y.s.key?-1:x.s.key>y.s.key?1:x.s.score-y.s.score);
@@ -774,7 +1033,7 @@ export function createEngine(data,setup,options={}){
   const msDesc=z=>msIds(z).map(typeDesc).sort();
   const descTy=x=>{const [k,gs,gt,tc]=x.split('|');return typeOf(/^-?\d+$/.test(k)?Number(k):k,{score:Number(gs),scoreTimes:Number(gt),typedCost:Number(tc||0)});};
   const recCanon=r=>[defPath(r.d),r.l,r.c,r.src<0?null:typeDesc(r.src)];
-  const scal=t=>[t.uses,t.st,t.heat,t.extra,t.factor,t.bonus,t.strB,t.done,t.em,t.sTimes,t.usedTy,K.prev?t.prev:0,K.pT?t.pT:0,K.sT?t.sT:0,K.lT?t.lT:0,K.dirT?t.dirT:0,K.cardsUsed?t.cardsUsed:0,K.turnUsed?t.turnUsed:0,...(K.nc?[t.nc,t.nco]:[0,0]),...(K.fp?[t.fp,t.cfp,t.fpb]:[]),...(t.cm?['c'+t.cm]:[])];
+  const scal=t=>[t.uses,t.st,t.heat,t.extra,t.factor,t.bonus,t.strB,t.done,t.em,t.sTimes,t.usedTy,K.prev?t.prev:0,K.pT?t.pT:0,K.sT?t.sT:0,K.lT?t.lT:0,K.dirT?t.dirT:0,K.cardsUsed?t.cardsUsed:0,K.turnUsed?t.turnUsed:0,...(K.nc?[t.nc,t.nco]:[0,0]),...(K.fp?[t.fp,t.cfp,t.fpb]:[]),...(cfg.loop?['L'+t.lt+'_'+t.lsc+'_'+t.bx]:[]),...(t.cm?['c'+t.cm]:[])];
   const beliefCanonCache=new Map();
   function beliefCanon(bid){let v=beliefCanonCache.get(bid);if(v!==undefined)return v;
     v=beliefs[bid].cands.map(c=>[JSON.stringify([msDesc(c.bag),c.segs.map(([n,f])=>[n,msDesc(f)])]),c.w]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0).map(([k,w])=>[w[0],w[1],k]);
@@ -795,25 +1054,38 @@ export function createEngine(data,setup,options={}){
     const recOf=([p,l,c,src])=>{const node=nodeOfPath.get(p);if(!node)throw Error('効果の場所が分かりません: '+p);return {d:defOf(node),l,c,src:src===null?-1:descTy(src)};};
     const eid=(x,sort)=>{const k=(sort?'s':'u')+x;let v=ecRev.get(k);if(v===undefined){const list=JSON.parse(x).map(recOf);if(sort)list.sort(cmpRec);v=effId(list);ecRev.set(k,v);}return v;};
     const parts=sc.split(',');const cm=parts.length&&parts[parts.length-1][0]==='c'?+parts.pop().slice(1):0;
+    let lt=0,bx='',lsc=0;if(parts.length&&parts[parts.length-1][0]==='L'){const x=parts.pop().slice(1);const [a,b,...c]=x.split('_');lt=+a;lsc=+b;bx=c.join('_');}
     const [uses,st,heat,extra,factor,bonus,strB,done,em,sTimes,usedTy,prev,pT,sT,lT,dirT,cardsUsed,turnUsed,nc=0,nco=0,fp=0,cfp=0,fpb=0]=parts.map(Number);
     const t=new St({hand:ms(hand),disc:ms(disc),rem:ms(rem),held:hs(held),drinks,
-      deck:bid,effs:eid(effs,false),ce:eid(ce,true),uses,st,prev,heat,extra,factor,bonus,strB,pT,sT,lT,dirT,cardsUsed,turnUsed,nc,nco,cm,fp,cfp,fpb,done,em,sTimes,usedTy,score});
+      deck:bid,effs:eid(effs,false),ce:eid(ce,true),uses,st,prev,heat,extra,factor,bonus,strB,pT,sT,lT,dirT,cardsUsed,turnUsed,nc,nco,cm,fp,cfp,fpb,done,em,sTimes,usedTy,score,lt,bx,lsc});
     checkSelfGrowth(t);t.key=key(t);return t;}
-  const canonAct=a=>a.type+':'+(a.type==='card'?typeDesc(a.ty):a.type==='drink'?a.id:'')+(a.select?':'+typeDesc(a.select.ty)+':'+a.select.from:'');
+  const canonAct=a=>{
+    const base=a.type+':'+(a.type==='card'?typeDesc(a.ty):a.type==='drink'?a.id:a.type==='loopPlan'?a.i:'');
+    if(a.noSelect)return base+':none';
+    if(a.select?.multi)return base+':multi:'+JSON.stringify(a.select.multi.map(x=>[typeDesc(x.ty),x.from]));
+    return a.select?base+':'+typeDesc(a.select.ty)+':'+a.select.from:base;
+  };
   function trimCaches(){for(const B of beliefs){B.draw=null;B.many=null;B.hold=null;B.ins=new Map();}PH_CACHE.clear();beliefCanonCache.clear();}
   const domKey=s=>{const h=s.heat;s.heat=0;const k=key(s);s.heat=h;return k;};
-  return {root,choices,transition,explain,drinkDef:id=>data.drinks.get(id),key:s=>s.key,types,cfg,defs,withScore,deckOrders,beliefs,canon,fromCanon,canonAct,trimCaches,
+  return {root,choices,transition,explain,loopPlan,nextTurn:s=>cfg.loop?startNextTurn(s):null,loopValue:s=>cfg.loop?Math.floor(loopEndValue(s)+1e-9):0,setLoopActive:on=>{LOOP_ACTIVE=!!on;},loopStats:()=>({...LOOP_STATS,memo:LOOP_MEMO.size,lbMemo:LB_MEMO.size,greedyMemo:GREEDY_MEMO.reduce((a,m)=>a+m.size,0),sureMemo:SURE_MEMO.size,reachMemo:REACH_MEMO.size,gsureMemo:GSURE_MEMO.reduce((a,m)=>a+m.size,0),greachMemo:GREACH_MEMO.reduce((a,m)=>a+m.size,0),distMemo:DIST_MEMO.size,memoWeight:MEMO_W,memoClears:MEMO_CLEARS,exactHeavy:EXACT_HEAVY,exactSpentMs:EXACT_SPENT,exactCut:EXACT_CUT,plansBuilt:PLAN_BUILT,plansMulti:PLAN_MULTI,leftCands:LEFT_CANDS.size,onlyCands:ONLY_CANDS.size}),clearLoopMemos:()=>{for(const M of [LOOP_MEMO,LB_MEMO,SURE_MEMO,REACH_MEMO,DIST_MEMO,LMAX_MEMO,RDIST_MEMO,...GREEDY_MEMO,...GSURE_MEMO,...GREACH_MEMO])M.clear();MEMO_W=0;},loopExactHeavy:()=>EXACT_HEAVY,setLoopPlans:on=>{LOOP_PLANS=!!on;},setExactLimits:(perMs,totalMs)=>{EXACT_END_MS=perMs;EXACT_BUDGET=totalMs;},greedyAction:(s,pol=0)=>greedyAction(s,pol),loopGreedy:(s,np)=>cfg.loop?Math.floor(loopGreedy(s,np)+1e-9):0,loopDistExact:s=>cfg.loop?loopDist(s,'exact'):[[0,ONE]],loopGreedyReach:(s,need)=>cfg.loop?loopGreedyReach(s,need):(need<=0?1:0),greedyReachPolTimed:(s,need,pol,ms)=>cfg.loop?timed(()=>greedyReachP(s,need,pol),ms):(need<=0?1:0),loopGreedyTimed:(s,ms)=>cfg.loop?bestSoFar(s,ms,p=>loopGreedyP(s,p),false):0,loopGreedyReachTimed:(s,need,ms)=>cfg.loop?(need<=0?1:bestSoFar(s,ms,p=>greedyReachP(s,need,p),true)):(need<=0?1:0),loopReachExact,loopSureExact,loopGreedySure:s=>cfg.loop?Math.floor(loopGreedySure(s)+1e-9):0,loopExact,loopOnly:s=>cfg.loop?loopOnly(s):null,quietly:fn=>{const c=LOOP_COLLECT,l=LB_LEFT,d=LOOP_DEADLINE,tr=TRACE;LOOP_COLLECT=false;LOOP_DEADLINE=0;try{return fn();}finally{LOOP_COLLECT=c;LB_LEFT=l;LOOP_DEADLINE=d;TRACE=tr;}},loopCollect:on=>{LOOP_COLLECT=!!on;if(on){LEFT_CANDS.clear();STOP_CANDS.clear();ONLY_CANDS.clear();CAND_FLOOR.clear();}},loopOnlyCandidates:()=>[...ONLY_CANDS.entries()].map(([k,x])=>({key:k,s:x.s,acc:x.acc})),loopCandidates:(rank='opt',budget=100)=>{
+      for(const [k0,x] of STOP_CANDS){const bs=endTurn(one(clone(x.s)));for(const b of bs){const t=b.s;const acc=x.acc+(t.score-x.s.score);t.key=null;if(loopOnly(t))continue;const k=key(t);t.key=k;const o=LEFT_CANDS.get(k);if(o){if(acc>o.acc)o.acc=acc;}else LEFT_CANDS.set(k,{s:t,acc});}}
+      STOP_CANDS.clear();
+      if(rank==='none')return [...LEFT_CANDS.entries()].map(([k,x])=>({key:k,s:x.s,acc:x.acc,opt:0,est:x.acc}));
+      return [...LEFT_CANDS.entries()].map(([k,x])=>{const lv=Math.floor((rank==='lb'?(LB_LEFT=budget,loopValueLB(x.s)):loopOptimistic(x.s))+1e-9);return {key:k,s:x.s,acc:x.acc,opt:lv,est:x.acc+lv};});},
+    setLoopExact:(k,v)=>LOOP_OVR.set(k,v),loopOverrides:()=>[...LOOP_OVR.entries()],clearLoopExact:()=>LOOP_OVR.clear(),drinkDef:id=>data.drinks.get(id),key:s=>s.key,types,cfg,defs,withScore,deckOrders,beliefs,canon,fromCanon,canonAct,trimCaches,
     heatMonotone:()=>heatMono,domKey,domVal:s=>s.heat,
     effsOf:s=>effTab[s.effs],ceOf:s=>effTab[s.ce],extraOf:s=>[s.strB,s.cardsUsed,s.turnUsed],isDead:deadRec,stats:()=>({beliefs:beliefs.length,effLists:effTab.length,types:types.length,keyFields:Object.keys(K).filter(f=>K[f])}),
     describe:s=>({hand:ms(s.hand),discard:ms(s.disc),removed:ms(s.rem),held:[...s.held].map(c=>name(c.charCodeAt(0)-BASE)),
       deck:beliefs[s.deck].cands.map(c=>({p:c.w[0]+'/'+c.w[1],bag:ms(c.bag),segs:c.segs.map(([n,f])=>({stars:n,fixed:ms(f)}))})),
-      uses:s.uses,stance:STANCES[s.st],prevStance:s.prev===NONE?'none':STANCES[s.prev],enthusiasm:s.heat,extra:s.extra,factor:s.factor,bonus:s.bonus,score:s.score,done:!!s.done,
+      uses:s.uses,stance:STANCES[s.st],prevStance:s.prev===NONE?'none':STANCES[s.prev],enthusiasm:s.heat,extra:s.extra,factor:s.factor,bonus:s.bonus,score:s.score,done:!!s.done,...(cfg.loop?{loopTurn:s.lt,timedBuffs:bxParse(s.bx).map(([f,v,n])=>({type:{f:'enthusiasmBuff',b:'scoreBuff',s:'strengthEffectBuff'}[f],value:v/100,turns:n}))}:{}),
       drinks:msIds(s.drinks),times:{preservation:s.pT,strength:s.sT,leisure:s.lT,direct:s.dirT},...(K.nc?{...(s.nco?{nullifyCostCards:s.nco+s.nc,nullifyCostCardsCarriedFirst:true}:{nullifyCostCards:s.nc}),...(s.cm?{halfCostTurns:s.cm&CM.hc?1:0,doubleCostTurns:s.cm&CM.dc?1:0,costReduction:CM.crOf(s.cm),costIncrease:CM.ciOf(s.cm)}:{})}:{}),...(K.fp?{fullPowerCharge:s.fp,cumulativeFullPowerCharge:s.cfp,fullPowerChargeBuff:s.fpb/100}:{})}),
     inputs:{fullPowerCharge:K.fp,cumulativeFullPowerCharge:cfpRead},
-    notes:[...(cfpProvisional?['累計の全力値は入力がないため暫定 '+CFP_PROVISIONAL+' で計算しています（ブースト・ラッシュなど累計を使う札の点は目安）']:[]),
+    notes:[...(cfg.loop?['オバドラループ：ソリティアのターンの後の '+cfg.loop.trials.length+' ターンの点を、ターン終了のときに足しています（残りのターンの最大の期待値、切り捨て。試作・未検証）。'+
+      '達成率は、ループの点を確定した値とみなした近似です（ループの中の引きの運は平均）。ソリティアの最後にループの札以外が残る終わり方は、探す間ループの点を0として比べます。'+
+      '省いたもの：のんびりから全力（エラー）、全力の回数、全力の効果の倍率、熱意の延長、元気・体力'+(cfg.loop.trials.length>=5?'。5ターン以上：センブリソーダのドロー（5回まで）が切れると、ループの札を全部引けないことがあります':'')]:[]),...(cfpProvisional?['累計の全力値は入力がないため暫定 '+CFP_PROVISIONAL+' で計算しています（ブースト・ラッシュなど累計を使う札の点は目安）']:[]),
       ...(types.some(t=>/"name":"holdSelectedUpto"/.test(JSON.stringify(t.card.actions)))?['本領発揮：保留する札の選び方（0〜2枚）をすべて試すため、計算が2〜5倍重くなることがあります。保留した札はこのターン中は使えないものとし、その札の成長（回数+1・コスト値−）は数えていません（試作・未検証）']:[])]};
 }
 function distinctPerms(a){const out=[];const cnt=new Map();for(const x of a)cnt.set(x,(cnt.get(x)||0)+1);const keys=[...cnt.keys()].sort((x,y)=>x-y);const cur=[];
   (function f(){if(cur.length===a.length){out.push(cur.slice());return;}for(const k of keys){const n=cnt.get(k);if(!n)continue;cnt.set(k,n-1);cur.push(k);f();cur.pop();cnt.set(k,n);}})();return out;}
 
-export {loadDataFromDir} from './engine.mjs?v=1.17.12';
+export {loadDataFromDir} from './engine.mjs?v=1.24.0';

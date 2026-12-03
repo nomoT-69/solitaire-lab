@@ -16,6 +16,7 @@ export const defaultSettings = () => ({
 export const defaultParams = () => ({
   stance: 'preservation', prevStance: 'none', cardUses: 1, enthusiasm: 0, enthusiasmBonus: 0, enthusiasmBuff: 1, scoreBuff: 0,
   target: null, trial: 1, drinkCap: null, turnsRemaining: 1,
+  currentScore: null,
   preservationTimes: 0, strengthTimes: 0, leisureTimes: 0, directStanceTimes: 0,
   gameDeckCount: null,
   nullifyCostCards: 0,
@@ -54,18 +55,24 @@ export async function restoreTrees() {
   if (v.alt && R.alt) { R.alt.tree = v.alt; R.alt.treeDropped = false; }
   return true;
 }
+export function useSlot(k) {
+  const cur = S.ui.slot || 'normal'; if (cur === k) return false;
+  S.alt ||= {}; S.alt[cur] = {result: S.result, play: S.play};
+  const nx = S.alt[k] || {}; S.result = nx.result ?? null; S.play = nx.play ?? null; delete S.alt[k]; S.ui.slot = k; return true;
+}
 let lastIdbAt = null;
 let t = null;
 export function save() { clearTimeout(t); t = setTimeout(() => {
   const slim = r => r && {...r, tree: null, treeDropped: !!(r.tree || r.treeDropped), alt: r.alt && {...r.alt, tree: null, treeDropped: !!(r.alt.tree || r.alt.treeDropped)}};
-  let s = JSON.stringify(S);
+  const slimAlt = a => a && Object.fromEntries(Object.entries(a).map(([k, v]) => [k, {...v, result: slim(v.result)}]));
+  let s = JSON.stringify({...S, alt: slimAlt(S.alt)});
   const LIM = globalThis.SL_SAVE_LIMIT ?? 3e6;
   const big = s.length > LIM && !!S.result;
-  if (big) s = JSON.stringify({...S, result: slim(S.result)});
+  if (big) s = JSON.stringify({...S, alt: slimAlt(S.alt), result: slim(S.result)});
   if (!big) lastIdbAt = null; else if (lastIdbAt !== S.result.at && (S.result.tree || S.result.alt?.tree)) { lastIdbAt = S.result.at; idbPut({at: S.result.at, tree: S.result.tree || null, alt: S.result.alt?.tree || null}); }
   try { localStorage.setItem(KEY, s); } catch {
     if (S.result && lastIdbAt !== S.result.at && (S.result.tree || S.result.alt?.tree)) { lastIdbAt = S.result.at; idbPut({at: S.result.at, tree: S.result.tree || null, alt: S.result.alt?.tree || null}); }
-    try { localStorage.setItem(KEY, JSON.stringify({...S, result: slim(S.result), history: S.history.slice(0, 5)})); } catch {}
+    try { localStorage.setItem(KEY, JSON.stringify({...S, alt: slimAlt(S.alt), result: slim(S.result), history: S.history.slice(0, 5)})); } catch {}
   }
 }, 150); }
 export const deck = () => S.decks.find(d => d.id === S.deckId) || null;

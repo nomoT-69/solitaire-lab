@@ -1,7 +1,7 @@
-import {D, search, hifOk, unsupported, PLAN_NAME, lifeOn, lifeAble} from './data.js?v=1.17.12';
-import {S, save, uid, deck, newDeck} from './store.js?v=1.17.12';
-import {h, pic, cardTile, popover, toast} from './ui.js?v=1.17.12';
-import {variantKey} from './nextturn.js?v=1.17.12';
+import {D, search, hifOk, unsupported, PLAN_NAME, lifeOn, lifeAble} from './data.js?v=1.24.0';
+import {S, save, uid, deck, newDeck} from './store.js?v=1.24.0';
+import {h, pic, cardTile, popover, toast} from './ui.js?v=1.24.0';
+import {variantKey} from './nextturn.js?v=1.24.0';
 
 let tab = 'cards', query = '', plusPref = true, withFree = true, resScroll = 0;
 const RARITIES = ['SSR', 'SR', 'R', 'N'];
@@ -24,7 +24,7 @@ export function renderDeck(root, rerender) {
       h('button.danger', {onclick: () => { if (!confirm(`「${dk.name}」を消しますか？`)) return; S.decks = S.decks.filter(d => d !== dk); S.deckId = S.decks[0]?.id || null; save(); rerender(); }}, '消す')),
     h('p.note', 'デッキはこの PC のブラウザに自動で保存されます。ファイルへの書き出しは「設定」から。'));
 
-  if (!dk) { root.append(h('div.cols', {}, left, h('section.panel', {}, h('p.empty', '左の「＋ 新しいデッキ」でデッキを作ってください。')))); return; }
+  if (!dk) { root.append(h('div.cols', {}, left, h('section.panel', {}, h('p.empty', '「＋ 新しいデッキ」のボタンでデッキを作ってください。')))); return; }
 
   const touch = () => { dk.updated = Date.now(); save(); };
   const cardEdit = (e, entry) => {

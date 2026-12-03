@@ -1,5 +1,5 @@
-import {D, has, imgUrl} from './data.js?v=1.17.12';
-import {S} from './store.js?v=1.17.12';
+import {D, has, imgUrl} from './data.js?v=1.24.0';
+import {S} from './store.js?v=1.24.0';
 
 export function h(tag, attrs = {}, ...kids) {
   if (attrs === null || typeof attrs !== 'object' || attrs instanceof Node || Array.isArray(attrs)) { kids.unshift(attrs); attrs = {}; }
@@ -101,5 +101,6 @@ document.addEventListener('mouseover', e => { const el = tipOf(e); if (el) showT
 document.addEventListener('mouseout', e => { const el = tipOf(e); if (el && !el.contains(e.relatedTarget)) hideTip(); });
 document.addEventListener('focusin', e => { const el = tipOf(e); if (el) showTip(el); });
 document.addEventListener('focusout', e => { if (tipOf(e)) hideTip(); });
-document.addEventListener('click', e => { const el = tipOf(e); if (el) { e.stopPropagation(); showTip(el); } else hideTip(); }, true);
+document.addEventListener('mousedown', e => { const el = tipOf(e); if (el) { e.preventDefault(); el.focus(); showTip(el); } }, true);
+document.addEventListener('click', e => { const el = tipOf(e); if (el) { e.stopPropagation(); e.preventDefault(); showTip(el); } else hideTip(); }, true);
 document.addEventListener('scroll', hideTip, true);

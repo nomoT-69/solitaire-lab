@@ -1,19 +1,19 @@
-import {openRestore, importAnswer} from './restore.js?v=1.17.12';
-import {loadAll, D, syncCustomCards, CONTACT} from './data.js?v=1.17.12';
-import {S, save, deck, restoreTrees} from './store.js?v=1.17.12';
-import {h, closePop, popover} from './ui.js?v=1.17.12';
-import {copyReport} from './report.js?v=1.17.12';
-import {renderDeck} from './deck.js?v=1.17.12';
-import {renderTurn} from './turn.js?v=1.17.12';
-import {renderSettings} from './settings.js?v=1.17.12';
-import {renderCredits} from './credits.js?v=1.17.12';
-import {renderCardSettings} from './cardsettings.js?v=1.17.12';
-import {setRerender} from './run.js?v=1.17.12';
+import {openRestore, importAnswer} from './restore.js?v=1.24.0';
+import {loadAll, D, syncCustomCards, CONTACT} from './data.js?v=1.24.0';
+import {S, save, deck, restoreTrees, useSlot} from './store.js?v=1.24.0';
+import {h, closePop, popover} from './ui.js?v=1.24.0';
+import {copyReport} from './report.js?v=1.24.0';
+import {renderDeck} from './deck.js?v=1.24.0';
+import {renderTurn} from './turn.js?v=1.24.0';
+import {renderSettings} from './settings.js?v=1.24.0';
+import {renderCredits} from './credits.js?v=1.24.0';
+import {renderCardSettings} from './cardsettings.js?v=1.24.0';
+import {setRerender, RUN, cancelRun} from './run.js?v=1.24.0';
 
 const MAIN = [['turn', 'ソリティア', renderTurn], ['deck', 'デッキ', renderDeck]];
 const SUB = [['cards', '札の設定', renderCardSettings], ['settings', '設定', renderSettings], ['credits', 'クレジット', renderCredits]];
 const TABS = [...MAIN, ...SUB];
-const OLD = {phase: 'turn', result: 'turn', play: 'turn'};
+const OLD = {phase: 'turn', result: 'turn', play: 'turn', loop: 'turn'};
 const app = document.getElementById('app');
 
 function render() {
@@ -21,6 +21,7 @@ function render() {
   const y = window.scrollY;
   if (OLD[S.ui.tab]) S.ui.tab = OLD[S.ui.tab];
   const tab = TABS.find(t => t[0] === S.ui.tab) || (deck() ? TABS[0] : TABS[1]);
+  if (tab[0] === 'turn') useSlot('normal');
   const dk = deck();
   const main = h('main', {class: 'page-' + tab[0]});
   const go = k => { S.ui.tab = k; save(); render(); window.scrollTo(0, 0); };

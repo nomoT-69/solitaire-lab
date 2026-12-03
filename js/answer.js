@@ -1,13 +1,13 @@
-import {eotOf} from './steps.js?v=1.17.12';
-import {D} from './data.js?v=1.17.12';
-import {S, save, deck, STANCES} from './store.js?v=1.17.12';
-import {h, pic, fmt, toast, qtip} from './ui.js?v=1.17.12';
-import {RUN, startRun, cancelRun, lastBudget, betterThan, resumeRun, canResume, phaseSig} from './run.js?v=1.17.12';
-import {validate, entries, zoneOf} from './phase.js?v=1.17.12';
-import {STATUS, orderText, critText} from './result.js?v=1.17.12';
-import {turnEnd, canExpand, expandSolve} from './solver.js?v=1.17.12';
-import {buildNextPhase, playPath} from './nextturn.js?v=1.17.12';
-import {copyReport} from './report.js?v=1.17.12';
+import {eotOf} from './steps.js?v=1.24.0';
+import {D} from './data.js?v=1.24.0';
+import {S, save, deck, STANCES} from './store.js?v=1.24.0';
+import {h, pic, fmt, toast, qtip} from './ui.js?v=1.24.0';
+import {RUN, startRun, cancelRun, lastBudget, betterThan, resumeRun, canResume, phaseSig, loopProblems} from './run.js?v=1.24.0';
+import {validate, entries, zoneOf, growthAssumed} from './phase.js?v=1.24.0';
+import {STATUS, orderText, critText} from './result.js?v=1.24.0';
+import {turnEnd, canExpand, expandSolve, noDrinkRunning} from './solver.js?v=1.24.0';
+import {buildNextPhase, playPath} from './nextturn.js?v=1.24.0';
+import {copyReport} from './report.js?v=1.24.0';
 
 const EXTRA_NAME = {ev: '期待最終点', floor: '最低最終点'};
 const num1 = x => x === null || x === undefined ? '—' : (Math.round(x * 10) / 10).toLocaleString('ja-JP');
@@ -21,7 +21,7 @@ const drawnText = d => d.length ? 'ドロー札：' + d.map(x => x.name).join('�
 let detailsOpen = false, making = false, makeErr = null, timer = null;
 function recompute(over = {}, opt = {}) {
   const dk = deck(), P = S.phase, p = P.params;
-  const label = `${STANCES.find(s => s[0] === p.stance)[1]}・手札${entries(dk, P).filter(e => zoneOf(P, e.uid) === 'hand').length}枚・目標${fmt(p.target)}`;
+  const label = `${STANCES.find(s => s[0] === p.stance)[1]}・手札${entries(dk, P).filter(e => zoneOf(P, e.uid) === 'hand').length}枚・目標${fmt(p.target)}` + (p.currentScore > 0 ? `（いま${fmt(p.currentScore)}）` : '');
   S.history.unshift({at: Date.now(), deckId: dk.id, label, phase: structuredClone(P)}); S.history = S.history.slice(0, 30);
   detailsOpen = false; save(); startRun(over, opt);
 }
@@ -30,10 +30,29 @@ const SAME_KEYS = ['zones', 'held', 'extra', 'assume', 'drinksHeld', 'itemState'
 const sig = P => JSON.stringify(SAME_KEYS.map(k => P?.[k] ?? null));
 export const isStale = () => !!(S.result?.phase && S.phase && (sig(S.result.phase) !== sig(S.phase) || S.result.deckChanged));
 
+const STANCE_MULT = {preservation: 0.5, preservation2: 0.25, leisure: 0, strength: 2, strength2: 2.5, fullPower: 3, none: 1};
+function firstMovesView(R) {
+  const F = R.firstMoves, st = R.setup?.stance ?? F.stance, sName = STANCES.find(s => s[0] === st)?.[1] ?? st, mult = STANCE_MULT[st];
+  const cards = F.moves.filter(m => m.kind === 'card');
+  const why = [];
+  if (!(F.uses > 0)) why.push('行動回数が 0 なので、札を使えません。');
+  else if (!F.moves.length) why.push('使える札もドリンクもありません（下の「使えない札」）。');
+  else if (st === 'leisure' && cards.length && cards.every(m => m.hi === 0)) why.push('指針が「のんびり」なので、札の点の倍率が 0 倍になり、どの札を使っても点が入りません（計算の決まり）。指針の入力が合っているか確かめてください。');
+  else if (cards.length && cards.every(m => m.hi === 0)) why.push('どの札も、この1手では点が入りません。');
+  const gain = m => m.lo === m.hi ? `+${fmt(m.lo)} 点` : `+${fmt(m.lo)}〜+${fmt(m.hi)} 点（引きで変わる）`;
+  return h('div.firstmoves', {},
+    h('div.lbl', 'なぜ届かないか：1手目に取れる点'),
+    why.map(t => h('p.warnline', t)),
+    F.moves.length ? h('table.tbl.narrow', {}, h('tbody', F.moves.map(m => h('tr', {}, h('th', m.label), h('td.n', gain(m)))))) : null,
+    F.unusable.length ? h('table.tbl.narrow', {}, h('tbody', F.unusable.map(u => h('tr', {}, h('th', u.name), h('td', '使えない：' + u.why))))) : null,
+    h('p.hint', `この1手で入る点だけです（2手目からの点は入っていません）。計算に使った値：指針 ${sName}（点の倍率 ${mult ?? '?'} 倍）・熱意 ${fmt(R.setup?.enthusiasm ?? F.heat ?? 0)}・試験倍率 ${fmt(Math.round((R.setup?.trial ?? 1) * 100))}%・行動回数 ${F.uses}。ゲームの画面と違えば、局面の入力を直してください。`));
+}
+
+const loopFan = (tree, n) => !!n?.edges && n.edges.length > 1 && n.edges.every(e => !e.drawn?.length && tree.nodes[e.next]?.end);
 function walk(tree, steps) {
-  let id = tree.root, waiting = false;
-  for (const s of steps) { const n = tree.nodes[id]; if (s.type === 'act') { if (n.edges.length === 1) id = n.edges[0].next; else waiting = true; } else { id = n.edges[s.i].next; waiting = false; } }
-  return {node: tree.nodes[id], id, waiting};
+  let id = tree.root, waiting = false, loopEnd = false;
+  for (const s of steps) { const n = tree.nodes[id]; if (s.type === 'act') { if (n.edges.length === 1) id = n.edges[0].next; else if (loopFan(tree, n)) loopEnd = true; else waiting = true; } else { id = n.edges[s.i].next; waiting = false; } }
+  return {node: tree.nodes[id], id, waiting, loopEnd};
 }
 function mergeSub(tree, at, sub) {
   const off = tree.nodes.length;
@@ -46,12 +65,13 @@ function nextPreview(tree, node, moveNo) {
   if (node.edges.length === 1) {
     const c = tree.nodes[node.edges[0].next];
     if (!c) return null;
-    if (c.end) return h('p.preview', {}, h('b', 'そのあと：'), c.cut ? '（この先は省略）' : c.reached ? 'ここで終わり（目標点に届く）' : 'ここで終わり');
-    return h('p.preview', {}, h('b', `${moveNo + 1}手目の予定：`), c.icon ? pic(c.icon.kind, c.icon.id, c.act, 28) : null, c.act);
+    const fixed = node.edges[0].drawn?.length ? h('p.hint', `引く札は ${node.edges[0].drawn.map(x => x.name).join('・')} に決まっているので、引いた札は聞きません。`) : null;
+    if (c.end) return [h('p.preview', {}, h('b', 'そのあと：'), c.cut ? '（この先は省略）' : c.reached ? 'ここで終わり（目標点に届く）' : 'ここで終わり'), fixed];
+    return [h('p.preview', {}, h('b', `${moveNo + 1}手目の予定：`), c.icon ? pic(c.icon.kind, c.icon.id, c.act, 28) : null, c.act), fixed];
   }
   const seen = new Map();
   for (const e of node.edges) for (const x of e.drawn) if (!seen.has(x.id)) seen.set(x.id, x.name);
-  if (!seen.size) return h('p.preview', {}, h('b', 'そのあと：'), '引きによって次の手が変わります');
+  if (!seen.size) return h('p.preview', {}, h('b', 'そのあと：'), loopFan(tree, node) ? 'ループのターン（点はループの中の引きで変わります）' : '引きによって次の手が変わります');
   return h('div.preview', {}, h('b', '使ったあとに引く可能性がある札：'),
     h('div.prevcards', {}, [...seen].map(([id, name]) => h('span.pc', {}, pic('cards', id, name, 28), name))),
     h('p.hint', `押したあとに、実際に引いた札を選んでもらいます。${moveNo + 1}手目は、引いた札によって変わります。`));
@@ -75,6 +95,7 @@ function gainOf(tree, node) {
   const own = lo - (eot?.total || 0);
   const plain = node.edges[0].hits?.length === 1 && node.edges[0].hits[0].times === 1;
   if (!plain && hs[0] && hs.every(x => x === hs[0]) && lo === hi && lo > 0) return {text: `使うとスコア ${hs[0]} ＝ +${fmt(own)}`, sub: `（このターンの合計 ${fmt(tlo)}${parts.length ? '・' + parts.join('・') : ''}）`, short: `${hs[0]} ＝ +${fmt(lo)}点`};
+  if (node.kind === 'loopPlan') return {text: `ループの点 ${sc}`, sub: `（ループの中の引きで変わります。合計 ${tlo === thi ? fmt(tlo) : fmt(tlo) + '〜' + fmt(thi)}）`, short: null};
   return {text: `使うとスコア ${sc}`, sub: `（このターンの合計 ${tlo === thi ? fmt(tlo) : fmt(tlo) + '〜' + fmt(thi)}${parts.length ? '・' + parts.join('・') : ''}）`, short: `${sc}点`};
 }
 
@@ -83,6 +104,7 @@ export function renderAnswer(root, rerender) {
   const dk = deck(), P = S.phase;
   const running = RUN.status === 'running' || RUN.status === 'table';
   const v = validate(dk, P);
+  if (S.ui.tab === 'loop') { const lp = loopProblems(); v.push(...lp.errors.map(m => ['err', 'ループの入力：' + m]), ...lp.notes.map(m => ['info', m])); }
   const errs = v.filter(x => x[0] === 'err');
   const stale = isStale();
   const compute = () => recompute();
@@ -91,7 +113,7 @@ export function renderAnswer(root, rerender) {
   const computeBtn = h('button.big.wide', {class: fresh ? 'sec' : 'pri', disabled: errs.length > 0 || running, onclick: compute},
     running ? '計算中…' : errs.length ? `直すところが ${errs.length} 件あります` : S.result ? '計算し直す' : '計算する');
   const computeBox = h('section.panel.ans.computebox', {}, stale && h('div.stale', '局面を変えました。下の答えは前の局面のものです。'),
-    v.some(x => x[0] !== 'info') || !fresh ? (checkList || h('p.ok.compact', '✔ 入力に問題は見つかりません')) : null, computeBtn);
+    v.some(x => x[0] !== 'info') ? checkList : !fresh ? [h('p.ok.compact', '✔ 入力に問題は見つかりません'), checkList] : null, computeBtn);
 
   if (running) {
     timer = setInterval(() => { const el = document.getElementById('elapsed'); if (el) el.textContent = ((Date.now() - RUN.started) / 1000).toFixed(1) + '秒'; else clearInterval(timer); }, 200);
@@ -101,7 +123,8 @@ export function renderAnswer(root, rerender) {
     root.append(h('section.panel.ans', {},
       h('div.runline', {}, h('span.spin'), h('b', RUN.status === 'table' ? '比較表を計算中' : '計算中'), h('span#elapsed', ((Date.now() - RUN.started) / 1000).toFixed(1) + '秒'), !(RUN.status === 'running' && (RUN.interim?.tree || RUN.interimTree || RUN.prev)) && h('button.danger', {onclick: cancelRun}, RUN.status === 'table' ? '比較表をやめる' : '計算をやめる')),
       h('div.hint', RUN.stage),
-      I && h('div.interim', {}, h('div.lbl', fromPrev ? '前の計算の答え（いま、もっと良い答えを探しています）' : '途中の答え（暫定。計算は続いています）'), notMet && h('p.warnline', `まだ指定の達成率 ${I.criterion}% に届いていません`), nextView(I, true)),
+      I && h('div.interim', {}, h('div.lbl', fromPrev ? '前の計算の答え（いま、もっと良い答えを探しています）' : '途中の答え（暫定。計算は続いています）'), notMet && h('p.warnline', `まだ指定の達成率 ${I.criterion}% に届いていません`),
+        I.best && I.best.pNum === 0 && !fromPrev ? h('p.hint.interim0', 'まだ目標点に届く手順は見つかっていません。いま調べています（届かないと決まったわけではありません）。') : nextView(I, true)),
       RUN.status === 'running' && (RUN.interim?.tree || RUN.interimTree || RUN.prev) && h('div.decide', {},
         h('p.hint', `表示されている答えでよければ「この答えで決める」を押してください。そのまま待つと、もっと良い答えが見つかることがあります（最大 ${Math.round(lastBudget())}秒）。`),
         h('button.wide', {onclick: cancelRun}, !fromPrev && !RUN.interim?.tree && RUN.interimTree ? `この答えで決める（${Math.round((RUN.interimTree.ms || 0) / 1000)}秒の時点の答え）` : 'この答えで決める')),
@@ -119,13 +142,66 @@ export function renderAnswer(root, rerender) {
   root.append(resultView(S.result, rerender, {checkList}));
 }
 
+function drinkPlan(tree) {
+  if (!tree?.nodes?.length) return null;
+  const seqOf = []; let id = tree.root, move = 0;
+  for (let k = 0; k < 400; k++) {
+    const n = tree.nodes[id]; if (!n || n.end || !n.edges?.length) break;
+    move++; if (n.kind === 'drink') seqOf.push(`${move}手目に${n.act}`);
+    id = n.edges.reduce((a, e) => e.p > a.p ? e : a).next;
+  }
+  const seqs = new Set(); let cut = false;
+  const walk = (id, move, acc, depth) => { if (seqs.size > 1 || depth > 400) return; const n = tree.nodes[id]; if (!n) return;
+    if (n.end) { if (n.cut) cut = true; seqs.add(acc); return; }
+    const acc2 = n.kind === 'drink' ? acc + `|${move + 1}:${n.act}` : acc; for (const e of n.edges || []) walk(e.next, move + 1, acc2, depth + 1); };
+  walk(tree.root, 0, '', 0);
+  return {seq: seqOf, varies: seqs.size > 1, cut};
+}
+function drinksWhenMissed(tree) {
+  if (!tree?.nodes?.length) return null;
+  let missP = 0, missD = 0, hitP = 0, hitD = 0, cut = false;
+  const walk = (id, p, d, depth) => { const n = tree.nodes[id]; if (!n || depth > 400) return;
+    if (n.end) { if (n.cut) { cut = true; return; } if (!n.reached) { missP += p; missD += p * d; } else { hitP += p; hitD += p * d; } return; }
+    const d2 = d + (n.kind === 'drink' ? 1 : 0); for (const e of n.edges || []) walk(e.next, p * e.p, d2, depth + 1); };
+  walk(tree.root, 1, 0, 0);
+  return {missP, avg: missP > 0 ? missD / missP : 0, hitP, hitAvg: hitP > 0 ? hitD / hitP : null, cut};
+}
+function drinkLine(R) {
+  const b = R.best, dp = drinkPlan(R.tree);
+  if (!b || !dp || R.objective === 'beyondGoal' || R.loop) return null;
+  if (!dp.seq.length && !(b.dNum > 0)) return null;
+  const main = dp.seq.length ? '飲むドリンク：' + dp.seq.join('、') : 'いちばん起きやすい引きでは、ドリンクを飲みません';
+  const nd = R.noDrink;
+  const ndText = !nd ? null : nd.queued ? (RUN.status === 'table' ? 'ドリンクを飲まないときの達成率は、比較表のあとに計算します' : null)
+    : nd.pending ? (noDrinkRunning() ? 'ドリンクを飲まないときの達成率を計算しています…' : null) : nd.error ? null
+    : nd.pNum == null ? 'ドリンクを飲まないときの達成率は、時間内に出せませんでした'
+    : `ドリンクを飲まないと：達成率 ${nd.pText}` + (nd.kind === 'optimal' ? '' : '（時間内に見つかった中で一番よい手順の値。これより高いことがあります）');
+  const wm = b.pNum < 1 && b.dNum > 0 ? drinksWhenMissed(R.tree) : null;
+  const wmText = wm && wm.missP > 1e-9 && wm.avg > 0 ? `届かない引き（${pct(wm.missP)}）のときにも、平均 ${num1(wm.avg)} 本飲みます` + (wm.hitAvg != null && wm.hitP > 1e-9 ? `（届く引きでは平均 ${num1(wm.hitAvg)} 本）` : '') + (wm.cut ? '（全手順の表で省略した引きは数えていません）' : '') : null;
+  return [h('p.hint.drinkplan', main + (dp.varies || (b.dNum % 1) ? '（いちばん起きやすい引きのとき。引きによって変わります。全手順の表で道筋ごとに見られます）' : '')),
+    wmText && h('p.hint.drinkmiss', wmText),
+    ndText && h('p.hint.nodrink', ndText)];
+}
 function nextView(R, interim) {
   const b = R.best;
   return h('div.nextv', {},
     h('div.nmain', {}, R.nextIcon ? pic(R.nextIcon.kind, R.nextIcon.id, R.next, 64) : null, h('div.ntext', R.next || '—')),
     b && R.objective === 'beyondGoal' && h('div.kpis', {}, kpi('達成率', b.pText, '', '目標点に届く確率'), kpi('届いたときの平均点', b.evIfReachedNum == null ? (b.pNum === 0 ? '届かない' : '—') : fmt(Math.round(b.evIfReachedNum)), b.evIfReachedNum == null ? '' : '点', '目標点に届いた場合の、最終点の平均（届かない場合は含めない）。手は、届かない場合も含めた平均で選んでいます'), kpi('最低最終点', b.floorNum == null || b.pNum === 0 ? '—' : fmt(Math.round(b.floorNum)), b.floorNum == null || b.pNum === 0 ? '' : '点', '一番悪い引きのときの最終点')),
     b && R.objective === 'beyondGoal' && h('p.hint', (b.evIfReachedNum == null && b.pNum === 0 && b.evNum != null ? `届かない場合の平均 ${fmt(Math.round(b.evNum))}点（参考）・` : '') + `ドリンク ${num1(b.dNum)}本・手数 ${num1(b.aNum)}回（比べていません）`),
-    b && R.objective !== 'beyondGoal' && h('div.kpis', {}, kpi('達成率', b.pText, '', '目標点に届く確率'), kpi('ドリンク', num1(b.dNum), '本', 'このあと使うドリンクの本数の見込み（引く札によって変わる数の平均）'), kpi('手数', num1(b.aNum), '回', 'このあと札やドリンクを使う回数の見込み（平均）')));
+    b && R.objective !== 'beyondGoal' && h('div.kpis', {}, kpi('達成率', b.pText, '', R.loop ? 'ループの点を含めた達成率（ソリティアのあとのループのターンの点も含めて、目標点に届く確率の下限）' : '目標点に届く確率'), kpi('ドリンク（使う）', num1(b.dNum), '本', 'このあと使う（飲む）ドリンクの本数の見込み（引く札によって変わる数の平均）。残る本数ではありません'), kpi('手数', num1(b.aNum), '回', 'このあと札やドリンクを使う回数の見込み（平均）')),
+    !interim && drinkLine(R));
+}
+export const loopPct = x => x == null ? '—' : (x > 0 && x < 1e-4 ? Number((x * 100).toPrecision(2)) : +(x * 100).toFixed(2)) + '%';
+function loopRange(tree) {
+  if (!tree) return null;
+  let id = tree.root;
+  for (let k = 0; k < 400; k++) {
+    const n = tree.nodes[id];
+    if (!n || n.end || !n.edges?.length) return null;
+    if (loopFan(tree, n)) { const v = n.edges.map(e => (e.hits || []).filter(x => x.phase === 'loop').reduce((t, x) => t + x.v * (x.times || 1), 0)); return {lo: Math.min(...v), hi: Math.max(...v), mean: n.edges.reduce((t, e, i) => t + e.p * v[i], 0)}; }
+    id = n.edges.reduce((a, e) => e.p > a.p ? e : a).next;
+  }
+  return null;
 }
 const kpi = (label, v, unit = '', tip = '') => h('div.kpi', {}, h('div.kl', label, tip && qtip(tip)), h('div.kv', v, h('small', unit)));
 
@@ -135,9 +211,11 @@ function resultView(R, rerender, {checkList} = {}) {
   const [stName, stCls, stDesc] = STATUS[kind] || STATUS.incomplete;
   const b = R.best;
   const box = h('section.panel.ans', {});
-  const add = (...xs) => box.append(...xs.filter(x => x));
+  const add = (...xs) => box.append(...xs.flat(Infinity).filter(x => x));
   add(h('div.ansHead', {}, h('span.status', {class: stCls, title: stDesc}, stName + (R.canceled ? '（途中で決定）' : '')),
     h('span.hint', {title: R.criterion === 'max' ? '達成率最大の答え' : `${R.criterion}%で良ければの答え`}, headOrder(R) + secText(R.ms) + 'で計算')));
+  { const dkR = deck(); const g = R.phase && dkR && dkR.id === R.deckId ? growthAssumed(dkR, R.phase) : [];
+    if (g.length) add(h('p.hint.premise', '前提：' + g.map(x => `${x.name} は自己成長 ${x.n >= x.lim ? 'MAX' : x.n + '回'}（${x.n}/${x.lim}）`).join('・') + ' として計算しました。ゲームで違うなら、局面の札を押して直してから計算し直してください')); }
   for (const n of R.notes || []) {
     add(h('p.warnline', n));
     if (/^本領発揮/.test(n)) add(h('p.warnline', '保留から出てくる順番は、実はゲーム内ではわかりません。山札の札を2枚保留に送ると、山札の中で順番が早い方が先に保留に送られますが、ゲーム内では山札の中の順番はわからないためです。つまり、GUI で出てくる保留と、実際のゲーム内の保留の挙動が違うときがあります。そのときは、その局面から計算し直してください。'));
@@ -151,12 +229,13 @@ function resultView(R, rerender, {checkList} = {}) {
   const ms = R.maxScore;
   if (b && b.pNum === 0 && kind === 'optimal') add(h('p.warnline', '目標点に届く手順がありません（届く最大 0%）。' + (ms?.exact && !ms.reached ? `どう引いても、最大で ${fmt(ms.value)} 点です。` : '')));
   else if (ms?.exact && !ms.reached) add(h('p.hint', `どう打っても、取れる点は最大で ${fmt(ms.value)} 点です（目標点に届かない）。`));
+  if (R.firstMoves && !R.firstMoves.error) add(firstMovesView(R));
   if (R.tree) {
     S.play ||= {steps: []};
     const steps = S.play.steps;
-    const {node, id: nodeId, waiting} = walk(R.tree, steps);
+    const {node, id: nodeId, waiting, loopEnd} = walk(R.tree, steps);
     const push = s => { steps.push(s); save(); rerender(); };
-    const moveNo = steps.filter(x => x.type === 'act').length + (waiting ? 0 : 1);
+    const moveNo = steps.filter(x => x.type === 'act').length + (waiting || loopEnd ? 0 : 1);
     if (!steps.length) add(h('div.lbl', '1手目'), nextView(R, false));
     if (node.end && node.cut && !node.expandErr && canExpand()) {
       if (expanding !== node) { expanding = node; const tree = R.tree;
@@ -170,6 +249,11 @@ function resultView(R, rerender, {checkList} = {}) {
       add(h('div.lbl', 'ここで終わり'), h('div.ntext.mid', node.reached ? '目標点に届きました' : 'これ以上は打ちません'),
         R.setup && deck()?.id === R.deckId && h('button.big.pri.wide', {disabled: making, onclick: () => makePhase(R, steps, rerender, false)}, making ? '作っています…' : '次のターンの局面を作る →'),
         makeErr && h('p.warnline', '作れませんでした：' + makeErr));
+    } else if (loopEnd) {
+      const other = node.choice?.type === 'loopPlan' && node.choice.i !== (R.loop?.plan?.plan ?? 0);
+      add(h('div.lbl', 'ここからループのターン'), h('div.ntext.mid', 'ソリティアのターンはここまでです'),
+        h('div.kpis', {}, kpi('この先の達成率', pct(node.p))),
+        h('p.hint', other ? `ループのターンは「${node.act.replace(/^ループの回し方：/, '')}」。左の欄の「ループの各ターン」（一番起きやすい引きの場合）とは違う回し方です。点はループの中の引きで変わります。` : 'ループのターンは、左の欄の「ループの各ターン」の手順で回します。点はループの中の引きで変わります。'));
     } else if (waiting) {
       add(...drawPicker(node, push, steps.length, rerender));
     } else {
@@ -179,19 +263,29 @@ function resultView(R, rerender, {checkList} = {}) {
       if (node.sameEval > 1) add(h('p.hint', `この局面では、同じ評価の手が ${node.sameEval} 通りあります。`));
       const g = gainOf(R.tree, node);
       if (g) add(h('p.gainline', {}, h('b', g.text), g.sub && h('span', g.sub)));
-      const verb = node.kind === 'endTurn' ? 'ターンを終える' : node.kind === 'drink' ? `${node.act} を飲む` : `${node.act} を使う`;
-      add(h('ol.howto', {}, h('li', `ゲームで ${verb}`), h('li', '終わったら、下のボタンを押す（次の手を案内します）')));
-      add(h('button.big.pri.wide', {onclick: () => push({type: 'act', label: node.act, gain: g?.short || null})}, node.kind === 'endTurn' ? 'ターンを終えたら押す →' : node.kind === 'drink' ? 'ゲームで飲んだら押す →' : 'ゲームで使ったら押す →'));
+      if (node.kind === 'loopPlan') {
+        add(h('ol.howto', {}, h('li', 'このあとのループのターンを、この回し方で回す（今はゲームでの操作はありません）'), h('li', '分かったら、下のボタンを押す')));
+        const lpi = R.loop?.plan?.plan ?? 0;
+        if ((node.choice?.i ?? 0) !== lpi) add(h('p.warnline', '左の欄の「ループの各ターン」は、一番起きやすい引きの場合の回し方の手順です。ここまでの引きでは、それとは違う回し方を選んでいます。'));
+        else add(h('p.hint', '回し方の手順は、左の欄の「ループの各ターン」にあります。'));
+        add(h('button.big.pri.wide', {onclick: () => push({type: 'act', label: node.act, gain: null})}, '分かったら押す →'));
+      } else {
+        const verb = node.kind === 'endTurn' ? 'ターンを終える' : node.kind === 'drink' ? `${node.act} を飲む` : `${node.act} を使う`;
+        add(h('ol.howto', {}, h('li', `ゲームで ${verb}`), h('li', '終わったら、下のボタンを押す（次の手を案内します）')));
+        if (steps.length && node.p != null && R.objective !== 'beyondGoal') add(h('p.hint.ahead', `この先の見込み：達成率 ${pct(node.p)}・ドリンク（使う）${num1(node.d)}本・手数 ${num1(node.a)}回`));
+        add(h('button.big.pri.wide', {onclick: () => push({type: 'act', label: node.act, gain: g?.short || null})}, node.kind === 'endTurn' ? 'ターンを終えたら押す →' : node.kind === 'drink' ? 'ゲームで飲んだら押す →' : 'ゲームで使ったら押す →'));
+      }
       add(nextPreview(R.tree, node, moveNo));
-      if (steps.length && R.setup && deck()?.id === R.deckId) add(h('button.wide.midbtn', {disabled: making, title: '今の手札・行動回数・熱意などのまま、局面の入力にします。目標点はここまでに入った点を引きます',
+      if (steps.length && R.setup && deck()?.id === R.deckId) add(h('button.wide.midbtn', {disabled: making, title: '今の手札・行動回数・熱意などのまま、局面の入力にします。ここまでに入った点は「いまのスコア」に足します（目標点はそのまま）',
         onclick: () => makePhase(R, steps, rerender, true)}, making ? '作っています…' : 'ここから局面を作る（今の手札・行動回数のまま）'),
         makeErr && h('p.warnline', '作れませんでした：' + makeErr));
     }
     if (steps.length) add(h('div.histline', {}, h('ol', steps.map(s => h('li', {class: s.type}, s.type === 'act' ? s.label.replace(/ を(使う|飲む)$/, '') + (s.gain ? `（${s.gain}）` : '') : s.label))),
-      h('div.row', {}, h('button.mini', {onclick: () => { steps.pop(); save(); rerender(); }}, '1つ戻す'), h('button.mini', {onclick: () => { S.play = {steps: []}; save(); rerender(); }}, '最初から'))));
+      h('div.row', {}, h('button.mini', {onclick: () => { clearPick(); steps.pop(); save(); rerender(); }}, '1つ戻す'), h('button.mini', {onclick: () => { clearPick(); S.play = {steps: []}; save(); rerender(); }}, '最初から'))));
   } else add(h('div.lbl', '次の手'), nextView(R, false), R.treeDropped && h('p.hint', '答えが大きいので、プレイの案内（使った → 引いた札）は保存していません。続けて案内を使うときは、計算し直してください。'));
 
   if (R.alt && !(S.play?.steps?.length)) add(altView(R, rerender));
+  else if (R.altSame && !(S.play?.steps?.length)) add(h('p.hint.altsame', `${R.altSame}%で良ければの答えも、上の答え（達成率最大）と同じでした。`));
   if (kind !== 'optimal') {
     const sec = Math.round((R.budgetSec ?? S.settings.budgetSec) * 2), states = Math.round((R.maxStates ?? S.settings.maxStates) * 2);
     const addSec = Math.max(10, Math.round(S.settings.budgetSec));
@@ -218,19 +312,22 @@ function resultView(R, rerender, {checkList} = {}) {
 }
 
 let pick = {key: null, ids: []};
+const clearPick = () => { pick = {key: null, ids: []}; };
 function drawPicker(node, push, key, rerender) {
   if (pick.key !== key) pick = {key, ids: []};
   const rest = e => { const r = e.drawn.map(x => x.id); for (const id of pick.ids) { const i = r.indexOf(id); if (i < 0) return null; r.splice(i, 1); } return r; };
   const cand = node.edges.map((e, i) => ({e, i, rest: rest(e)})).filter(c => c.rest);
-  const go = c => push({type: 'draw', i: c.i, label: drawnText(c.e.drawn)});
+  const go = c => { clearPick(); push({type: 'draw', i: c.i, label: drawnText(c.e.drawn)}); };
   const names = new Map(node.edges.flatMap(e => e.drawn.map(x => [x.id, x.name])));
-  const ids = [...new Set(cand.flatMap(c => c.rest))];
+  const allIds = [...new Set(node.edges.flatMap(e => e.drawn.map(x => x.id)))];
+  const possible = new Set(cand.flatMap(c => c.rest));
+  const counts = [...new Set(node.edges.map(e => e.drawn.length))];
   const choose = id => { pick.ids.push(id); const left = node.edges.filter(e => rest(e)); if (left.length === 1) go({e: left[0], i: node.edges.indexOf(left[0])}); else rerender(); };
   const exact = cand.filter(c => !c.rest.length);
   return [h('div.lbl', '何を引きましたか？'),
-    h('p.hint', pick.ids.length ? `${pick.ids.length + 1}枚目は？（順は関係ありません）` : 'ゲームで引いた札を、1枚ずつ押してください（順は関係ありません）'),
+    h('p.hint', (pick.ids.length ? `${pick.ids.length + 1}枚目は？（順は関係ありません）` : 'ゲームで引いた札を、1枚ずつ押してください（順は関係ありません）') + (counts.length === 1 && counts[0] > 1 ? `。全部で ${counts[0]} 枚です` : '')),
     pick.ids.length ? h('div.row.picked', {}, h('span', '選んだ札：' + pick.ids.map(id => names.get(id)).join('・')), h('button.mini', {onclick: () => { pick.ids.pop(); rerender(); }}, '1つ戻す')) : null,
-    h('div.draws.chips', ids.map(id => h('button.drawbtn', {onclick: () => choose(id)}, pic('cards', id, names.get(id), 40), h('b', names.get(id))))),
+    h('div.draws.chips', allIds.map(id => h('button.drawbtn', {disabled: !possible.has(id), title: possible.has(id) ? '' : 'もう選べません（選んだ札と一緒には引けない札です）', style: possible.has(id) ? {} : {opacity: '0.35'}, onclick: () => choose(id)}, pic('cards', id, names.get(id), 40), h('b', names.get(id))))),
     ...exact.map(c => h('button.wide', {onclick: () => go(c)}, (c.e.drawn.length ? `これで全部（${drawnText(c.e.drawn)}）` : 'ドロー札なし') + (exact.length > 1 && c.e.hand ? `　手札：${c.e.hand.map(x => x.name).join('・')}` : '')))];
 }
 
@@ -279,7 +376,7 @@ function details(R, kind, stName, stCls) {
       h('tbody', rows.map(r => h('tr', {class: r.cur ? 'cur' : ''}, h('td', r.alpha),
         ...(r.best ? [h('td.n', r.best.pText), h('td.n', num3(r.best.dNum)), h('td.n', num3(r.best.aNum)), h('td', r.next || '—')] : [h('td', {colSpan: 4}, '届きません')]))))),
     !T && h('p.hint', '比較表はありません（予算切れ・中止）。'),
-    h('p.hint', `比べる順：${orderText(R.order)}。基準：${critText(R.criterion)}。`),
+    h('p.hint', `比べる順：${headOrder(R).replace(/・$/, '') || orderText(R.order)}。基準：${critText(R.criterion)}。`),
     b && h('p.hint', `正確な値：達成率 ${b.p}、ドリンク ${b.d}、操作 ${b.a}`),
     h('h3', '自然さ'),
     n && !n.error ? h('div', {},
@@ -294,6 +391,6 @@ function details(R, kind, stName, stCls) {
       h('tr', h('th', '解いた部品'), h('td', R.solver)),
       R.trials?.length ? h('tr', h('th', '試した順'), h('td', R.trials.join(' → '))) : null,
       h('tr', h('th', '調べた状態'), h('td.n', R.stats?.nodes ? fmt(R.stats.nodes) : '—')),
-      h('tr', h('th', '目標点'), h('td.n', fmt(R.target))),
+      h('tr', h('th', R.phase?.params?.currentScore > 0 ? '計算した目標（残り）' : '目標点'), h('td.n', fmt(R.target) + (R.phase?.params?.currentScore > 0 ? `（目標点 ${fmt(R.phase.params.target)} − いまのスコア ${fmt(R.phase.params.currentScore)}）` : ''))),
       h('tr', h('th', '版'), h('td', `計算 ${D.version.engine.commit || ''}・データ ${D.version.data.commit || ''}`)))));
 }

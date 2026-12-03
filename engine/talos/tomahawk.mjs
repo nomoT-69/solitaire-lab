@@ -1,6 +1,6 @@
-import {ZERO,ONE,R,add as addR,mul as mulR,cmp as cmpR,str,toNum} from '../src/rational.mjs?v=1.17.12';
-import {createEngine} from './tecnai.mjs?v=1.17.12';
-const add=(x,y)=>{if(x.n===0n)return y;if(y.n===0n)return x;if(x.d===y.d&&x.d===1n)return {n:x.n+y.n,d:1n};return addR(x,y);};
+import {ZERO,ONE,R,add as addR,mul as mulR,cmp as cmpR,str,toNum} from '../src/rational.mjs?v=1.24.0';
+import {createEngine} from './tecnai.mjs?v=1.24.0';
+const add=(x,y)=>{if(x.n===0n)return y;if(y.n===0n)return x;if(y.d===1n)return {n:x.n+y.n*x.d,d:x.d};if(x.d===1n)return {n:y.n+x.n*y.d,d:y.d};return addR(x,y);};
 const mul=(x,y)=>{if(x.n===0n||y.n===0n)return ZERO;if(x.n===x.d)return y;if(y.n===y.d)return x;if(x.d===1n&&y.d===1n)return {n:x.n*y.n,d:1n};return mulR(x,y);};
 const cmp=(x,y)=>{if(x===y)return 0;if(x.d===y.d)return x.n<y.n?-1:x.n>y.n?1:0;return cmpR(x,y);};
 const eqR=(x,y)=>x===y||(x.n===y.n&&x.d===y.d);
@@ -15,7 +15,7 @@ export function tecnaiModel(data,setup,target,options={}){
     choices:s=>{const cs=E.choices(s).map(a=>({...a,raw:a}));if(co)sortActs(E,cs);return cs;},
     branches(s,a){let bs=E.transition(s,a.raw??a).branches;if(co)bs=sortBranches(E,bs);return bs.map((b,index)=>({p:rat(b.p),pFloat:b.p[0]/b.p[1],s:b.s,index}));}};
 }
-export {heatCapScore} from './estimate.mjs?v=1.17.12';
+export {heatCapScore} from './estimate.mjs?v=1.24.0';
 export const sortActs=(E,cs)=>{const k=new Map(cs.map(a=>[a,E.canonAct(a.raw??a)]));return cs.sort((x,y)=>k.get(x)<k.get(y)?-1:k.get(x)>k.get(y)?1:0);};
 export const sortBranches=(E,bs)=>{const k=bs.map(b=>({b,c:E.canon(b.s)}));k.sort((x,y)=>x.c<y.c?-1:x.c>y.c?1:x.b.s.score-y.b.s.score);return k.map(x=>{x.b.canon=x.c;return x.b;});};
 
@@ -159,11 +159,13 @@ export function solveTomahawk(model,opts){
     }
     return out;
   }
-  const lexCmp=(u,v)=>{for(const k of lexKey){const c=better(u,v,k);if(c)return c;}return 0;};
+  const lexK=lexKey.slice(),lexS=lexKey.map(k=>MAXIMIZE[k]?1:-1),nLex=lexK.length;
+  const lexCmp=(u,v)=>{if(u===v)return 0;for(let i=0;i<nLex;i++){const k=lexK[i],c=cmp(u[k],v[k]);if(c)return lexS[i]*c;}return 0;};
   const lexKeyPDA=lexKey.filter(k=>k==='p'||k==='d'||k==='a');
   const lexCmpPDA=(u,v)=>{for(const k of lexKeyPDA){const c=better(u,v,k);if(c)return c;}return 0;};
   const sig=list=>list.map(v=>dims.map(k=>str(v[k])).join(',')).sort().join(';');
-  const samePt=(u,v)=>dims.every(k=>u[k]===v[k]||(u[k]!==null&&v[k]!==null&&eqR(u[k],v[k])));
+  const nDims=dims.length;
+  const samePt=(u,v)=>{if(u===v)return true;for(let i=0;i<nDims;i++){const k=dims[i],x=u[k],y=v[k];if(!(x===y||(x!==null&&y!==null&&eqR(x,y))))return false;}return true;};
   function sameSet(a,b){if(a===b)return true;if(!a||!b||a.length!==b.length)return false;if(a.length>12)return sig(a)===sig(b);
     for(const u of a){let hit=false;for(const v of b)if(samePt(u,v)){hit=true;break;}if(!hit)return false;}return true;}
   const same=(u,v)=>dims.every(k=>cmp(u[k],v[k])===0);
@@ -199,7 +201,7 @@ export function solveTomahawk(model,opts){
   const actFlag=G0?.actFlag??new Grow(Uint8Array),brStart=G0?.brStart??new Grow(Int32Array);
   const brChild=G0?.brChild??new Grow(Int32Array),brGain=G0?.brGain??new Grow(Uint32Array),brProb=G0?.brProb??new Grow(Int32Array),pathGain=G0?.pathGain??new Grow(Uint32Array),dropF=G0?.dropF??new Grow(Uint8Array);
   if(R0&&!G0)R0.g={nodeK,minNeed,actStart,actFlag,brStart,brChild,brGain,brProb,pathGain,dropF};
-  let curves=null,maxGain=null,LOST=null;
+  let curves=null,maxGain=null,LOST=null,maxNeedG=null;
   const layerCap=opts.layerCap||0;let dropped=R0?.dropped??0;epsDropped=R0?.epsDropped??0;
   let segsOwn=R0?.segsOwn??0;
   let transitions=R0?.transitions??0,invarianceChecks=R0?.invarianceChecks??0,horizonCut=R0?.horizonCut??0,peakFrontier=0,segmentsTotal=0,maxLayer=R0?.maxLayer??0,cutNodes=0;
@@ -221,10 +223,10 @@ export function solveTomahawk(model,opts){
   let pUB=undefined,ubNote=null,pDrop=undefined,rootMs=null;let status='complete',reason=null,root=null,forwardMs=0,backwardMs=0,ranForward=false;
   try{
     if(rootNeed<=0)root=GOAL;
-    else if(opts.graph){
+    else if(opts.graph){maxNeedG=opts.graph.maxNeed??null;
       const G=opts.graph;const put=(g,a)=>{g.a=a;g.n=a.length;};
       put(nodeK,G.nodeK);put(minNeed,G.minNeed??G.pathGain.map(x=>Math.max(1,rootNeed-x)));put(actStart,G.actStart);put(actFlag,G.actFlag);put(brStart,G.brStart);put(brChild,G.brChild);put(brGain,G.brGain);put(brProb,G.brProb);if(G.pathGain)put(pathGain,G.pathGain);
-      if(G.probsR)probs.push(...G.probsR);else for(const [n,d] of G.probs)probs.push(R(n,d));
+      if(G.probsR){for(const x of G.probsR)probs.push(x);}else for(const [n,d] of G.probs)probs.push(R(n,d));
       ({transitions,invarianceChecks,horizonCut,maxLayer}=G.stats);forwardMs=G.forwardMs;
     }
     if(rootNeed>0&&!opts.graph&&!(R0&&R0.forwardDone)){
@@ -287,10 +289,12 @@ export function solveTomahawk(model,opts){
         if(layerCap&&lay.length>layerCap&&(opts.capScore||reach)){const idx=[],sc=new Float64Array(lay.length);for(let i=0;i<lay.length;i++)if(lay[i]!==null){idx.push(i);sc[i]=reach?(reach[lf+i]||0):opts.capScore(lay[i],pathGain.a[lf+i]);}
           idx.sort((x,y)=>(sc[y]-sc[x])||(pathGain.a[lf+y]-pathGain.a[lf+x])||(x-y));
           let keep=new Uint8Array(lay.length),kept=0;
+          if(opts.capKeep)for(const i of idx){if(kept>=layerCap)break;if(opts.capKeep.has(keyOf(lay[i]))){keep[i]=1;kept++;}}
           if(opts.capMix){const byPg=idx.slice().sort((x,y)=>(pathGain.a[lf+y]-pathGain.a[lf+x])||(x-y));const q=Math.floor(layerCap*opts.capMix);for(let j=0;j<q;j++){keep[byPg[j]]=1;kept++;}}
           for(const i of idx){if(kept>=layerCap)break;if(!keep[i]){keep[i]=1;kept++;}}
           for(const i of idx)if(!keep[i]){lay[i]=null;dropF.a[lf+i]=1;dropped++;}}
         else if(layerCap&&lay.length>layerCap){const idx=[];for(let i=0;i<lay.length;i++)if(lay[i]!==null)idx.push(i);idx.sort((x,y)=>(pathGain.a[lf+y]-pathGain.a[lf+x])||(x-y));
+          if(opts.capKeep){const ck=opts.capKeep,a=idx.filter(i=>ck.has(keyOf(lay[i]))),b=idx.filter(i=>!ck.has(keyOf(lay[i])));let j=0;for(const i of a)idx[j++]=i;for(const i of b)idx[j++]=i;}
           for(let j=layerCap;j<idx.length;j++){lay[idx[j]]=null;dropF.a[lf+idx[j]]=1;dropped++;}}
       }
       actStart.push(actFlag.n);brStart.push(brChild.n);
@@ -343,16 +347,19 @@ export function solveTomahawk(model,opts){
     }
     return atP(UB[0],rootNeed);
   }
-  function breaks(ai,lo,hi){const bp=new Set([lo]);
-    for(let bi=brStart.a[ai];bi<brStart.a[ai+1];bi++){const g=brGain.a[bi],c=brChild.a[bi];if(g+1>lo&&g+1<=hi)bp.add(g+1);if(c>=0)for(const seg of curves[c]){const t=g+seg.from;if(t>lo&&t<=hi)bp.add(t);}}
-    return [...bp].sort((x,y)=>x-y);}
+  function breaks(ai,lo,hi){const bp=[lo];let sorted=true;
+    for(let bi=brStart.a[ai];bi<brStart.a[ai+1];bi++){const g=brGain.a[bi],c=brChild.a[bi];
+      if(g+1>lo&&g+1<=hi){if(g+1<bp[bp.length-1])sorted=false;bp.push(g+1);}
+      if(c>=0){const cv=curves[c];for(let j=0;j<cv.length;j++){const t=g+cv[j].from;if(t>lo&&t<=hi){if(t<bp[bp.length-1])sorted=false;bp.push(t);}}}}
+    return uniqSorted(bp,sorted);}
+  function uniqSorted(a,sorted){if(!sorted)a.sort((x,y)=>x-y);let n=1;for(let i=1;i<a.length;i++)if(a[i]!==a[n-1])a[n++]=a[i];a.length=n;return a;}
   function finish(curve,lo,hiCut){
     if(hiCut!==null&&hiCut<=rootNeed&&!sameSet(curve[curve.length-1].pts,STOP_LIST))curve.push({from:hiCut,pts:STOP_LIST});
     segmentsTotal+=curve.length;segsOwn+=curve.length;return curve;}
   function range(id){
     const lo=minNeed.a[id],a0=actStart.a[id],a1=actStart.a[id+1];
-    let hi=rootNeed,hiCut=null;
-    if(canCut&&cutOk(id)){if(lo>maxGain[id]){cutNodes++;segmentsTotal++;return LEAF;}if(maxGain[id]<rootNeed){hi=maxGain[id];hiCut=maxGain[id]+1;}}
+    let hi=maxNeedG?Math.min(rootNeed,maxNeedG[id]):rootNeed,hiCut=null;
+    if(canCut&&cutOk(id)){if(lo>maxGain[id]){cutNodes++;segmentsTotal++;return LEAF;}if(maxGain[id]<rootNeed){hi=Math.min(hi,maxGain[id]);hiCut=maxGain[id]+1;}}
     if(a0===a1){segmentsTotal++;return LEAF;}
     const actionCurves=[];
     for(let ai=a0;ai<a1;ai++){
@@ -384,22 +391,23 @@ export function solveTomahawk(model,opts){
   }
   function rangeLex(id){
     const lo=minNeed.a[id],a0=actStart.a[id],a1=actStart.a[id+1];
-    let hi=rootNeed,hiCut=null;
-    if(canCut&&cutOk(id)){if(lo>maxGain[id]){cutNodes++;segmentsTotal++;return LEAF;}if(maxGain[id]<rootNeed){hi=maxGain[id];hiCut=maxGain[id]+1;}}
+    let hi=maxNeedG?Math.min(rootNeed,maxNeedG[id]):rootNeed,hiCut=null;
+    if(canCut&&cutOk(id)){if(lo>maxGain[id]){cutNodes++;segmentsTotal++;return LEAF;}if(maxGain[id]<rootNeed){hi=Math.min(hi,maxGain[id]);hiCut=maxGain[id]+1;}}
     if(a0===a1){segmentsTotal++;return LEAF;}
     const actionCurves=[];
     for(let ai=a0;ai<a1;ai++){
       const b0=brStart.a[ai],b1=brStart.a[ai+1];
       const ts=breaks(ai,lo,hi),dc=actFlag.a[ai]&1?ONE:ZERO,ac=actFlag.a[ai]&2?ZERO:ONE,segs=[];
       for(const t of ts){
-        let u=START();
-        for(let bi=b0;bi<b1;bi++){const g=brGain.a[bi];u=combine(u,probs[brProb.a[bi]],g,(t-g<=0?GOAL:at(curves[brChild.a[bi]],t-g))[0]);}
+        let u;
+        if(b1-b0===1&&!useEv&&!useFl){const pr=probs[brProb.a[b0]],g=brGain.a[b0];if(pr.n===pr.d)u=(t-g<=0?GOAL:at(curves[brChild.a[b0]],t-g))[0];}
+        if(!u){u=START();for(let bi=b0;bi<b1;bi++){const g=brGain.a[bi];u=combine(u,probs[brProb.a[bi]],g,(t-g<=0?GOAL:at(curves[brChild.a[bi]],t-g))[0]);}}
         segs.push({from:t,pts:[withCost(u,dc,ac)]});
       }
       actionCurves.push(segs);
     }
-    const all=new Set([lo]);for(const segs of actionCurves)for(const sg of segs)all.add(sg.from);
-    const ts=[...all].sort((x,y)=>x-y),curve=[];let last=null;
+    const all=[lo];for(const segs of actionCurves)for(const sg of segs)all.push(sg.from);
+    const ts=uniqSorted(all,false),curve=[];let last=null;
     for(const t of ts){
       let b=STOP;for(const segs of actionCurves){const v=at(segs,t)[0];if(lexCmp(v,b)>0)b=v;}
       if(!last||!samePt(b,last[0])){last=[b];curve.push({from:t,pts:last});}
@@ -486,7 +494,7 @@ export function solveTomahawk(model,opts){
     return {value:v,reached:reach,exact,atLeast:reach,note:reach?'目標以上（目標に届いた先は計算していない）':exact?'正確な最大（最大でもこの点）':dropped?'層の上限で絞った範囲での最大':'操作数の上限 '+maxOps+' の範囲での最大'};
   }
   function retarget(target2,o2={}){
-    if(dropped||!(target2<=model.target)||!maxGain||nodeK.n===0)return null;
+    if(dropped||!(target2<=model.target)||!maxGain||nodeK.n===0||maxNeedG)return null;
     const sl=g=>g.a.slice(0,g.n);
     const graph={nodeK:sl(nodeK),pathGain:sl(pathGain),actStart:sl(actStart),actFlag:sl(actFlag),brStart:sl(brStart),brChild:sl(brChild),brGain:sl(brGain),brProb:sl(brProb),
       probsR:probs.slice(),maxGain,forwardMs,stats:{transitions,invarianceChecks,horizonCut,maxLayer}};

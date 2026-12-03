@@ -1,6 +1,6 @@
-import {D, startGrowthOf, itemInputs, hifSharedLimit, lifeOn, LIFE_TIMES} from './data.js?v=1.17.12';
+import {D, startGrowthOf, itemInputs, hifSharedLimit, lifeOn, LIFE_TIMES} from './data.js?v=1.24.0';
 const settingsOf = () => S.calcSettings;
-import {S, uid, newPhase, STANCES} from './store.js?v=1.17.12';
+import {S, uid, newPhase, STANCES} from './store.js?v=1.24.0';
 
 export function variantKey(en) {
   const cs = Object.entries(en.c11n || {}).map(([k, v]) => [Number(k), Number(v)]).filter(([, v]) => v > 0).sort((a, b) => a[0] - b[0]);
@@ -72,11 +72,11 @@ export function buildNextPhase(deck, prev, st, {mid = false} = {}) {
   const sn = v => STANCES.find(x => x[0] === v)?.[1] || v;
   if (mid) {
     p.cardUses = Math.max(1, st.uses ?? 1);
-    if (p.target > 0) p.target = Math.max(1, p.target - (st.score || 0));
+    p.currentScore = (p.currentScore || 0) + (st.score || 0);
     p.gameDeckCount = null;
     P.params = p;
     notes.unshift(`プレイの途中（${st.steps} 手打った後）から作った局面です。手札・山札・行動回数（残り ${p.cardUses}）・熱意（${st.enthusiasm}）・指針（${sn(st.stance)}）・ドリンクなどは、その時点の値です。`,
-      `目標点は、それまでに入った ${(st.score || 0).toLocaleString('ja-JP')} 点を引いて ${(p.target || 0).toLocaleString('ja-JP')} 点にしました。`,
+      `それまでに入った ${(st.score || 0).toLocaleString('ja-JP')} 点を「いまのスコア」に足して ${(p.currentScore || 0).toLocaleString('ja-JP')} 点にしました（目標点はそのまま。残り ${Math.max(0, (p.target || 0) - p.currentScore).toLocaleString('ja-JP')} 点で計算します）。`,
       '実際のゲームと違うところ（引いた札など）があれば直してから「計算する」を押してください。元の局面は「詳しい条件」の「前の局面から始める」に残っています。');
   } else {
     p.cardUses = 1;

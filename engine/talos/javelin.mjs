@@ -1,5 +1,5 @@
-import {ZERO,ONE,R,add as addR,mul as mulR,cmp as cmpR,str,toNum} from '../src/rational.mjs?v=1.17.12';
-import {heatCapScore} from './estimate.mjs?v=1.17.12';
+import {ZERO,ONE,R,add as addR,mul as mulR,cmp as cmpR,str,toNum} from '../src/rational.mjs?v=1.24.0';
+import {heatCapScore} from './estimate.mjs?v=1.24.0';
 const add=(x,y)=>{if(x.n===0n)return y;if(y.n===0n)return x;if(x.d===y.d&&x.d===1n)return {n:x.n+y.n,d:1n};return addR(x,y);};
 const mul=(x,y)=>{if(x.n===0n||y.n===0n)return ZERO;if(x.n===x.d)return y;if(y.n===y.d)return x;if(x.d===1n&&y.d===1n)return {n:x.n*y.n,d:1n};return mulR(x,y);};
 const cmp=(x,y)=>{if(x===y)return 0;if(x.d===y.d)return x.n<y.n?-1:x.n>y.n?1:0;return cmpR(x,y);};
@@ -34,7 +34,7 @@ export function solveJavelin(model,opts={}){
   const useDom=dominance&&E&&E.heatMonotone&&E.heatMonotone()&&!useEv&&!useFl;
   const domIdx=useDom?new Map():null;let domHits=0;
   const rootNeed=model.target-model.root.score;
-  const started=Date.now();let memoSize=opts.memo?opts.memo.size:0,expanded=0,transitions=0,pruned=0,memoHits=0,horizonCut=0,visits=0;
+  const started=Date.now();let memoSize=opts.memo?opts.memo.size:0,expanded=0,transitions=0,pruned=0,memoHits=0,horizonCut=0,cutReused=0,visits=0;
   const memo=opts.memo??new Map();
   const PF=opts.profile?{trMs:0,optMs:0,optCalls:0}:null;const now=()=>performance.now();
   const HS=opts.orderHeat?heatCapScore(model,opts.orderHeat,1,opts.heatOpts||{}):null;
@@ -52,27 +52,27 @@ export function solveJavelin(model,opts={}){
   }
   const heap=()=>globalThis.process?.memoryUsage?.().heapUsed/1048576||0;
   function check(){if((++visits&1023)===0){if(Date.now()-started>maxMs)throw Error('TIME_LIMIT');if((visits&65535)===0&&heap()>maxHeapMiB)throw Error('MEMO_LIMIT');}}
-  function domBound(b,k,n){const L=domIdx.get(b.dk+'|'+k);if(!L)return null;let best=null;
-    for(const {h,e} of L){if(h<b.h)continue;for(const x of e.iv)if(x.lo<=n&&n<=x.hi){if(!best||pdaCmp(x.v,best)<0)best=x.v;break;}}
-    if(best)domHits++;return best;}
+  function domBound(b,k,n,T){const L=domIdx.get(b.dk+'|'+k);if(!L)return null;let best=null,bc=false;
+    for(const {h,e} of L){if(h<b.h)continue;for(const x of e.iv)if(x.lo<=n&&n<=x.hi){if(!best||pdaCmp(x.v,best)<0){best=x.v;bc=!!x.cut;}break;}}
+    if(best){domHits++;if(bc&&T)T.t=true;}return best;}
   function value(key,s,k,n){
     if(n<=0)return {v:GOAL,lo:-Infinity,hi:0};
     const mk2=key+'|'+k;let e=memo.get(mk2);
-    if(e){for(const x of e.iv)if(x.lo<=n&&n<=x.hi){memoHits++;return x;}}
+    if(e){for(const x of e.iv)if(x.lo<=n&&n<=x.hi){memoHits++;if(x.cut)cutReused++;return x;}}
     else{if(memoSize>=maxMemo)throw Error('MEMO_LIMIT');e={s,acts:null,iv:[]};memo.set(mk2,e);memoSize++;
       if(useDom){const dk=E.domKey(s)+'|'+k;let L=domIdx.get(dk);if(!L){L=[];domIdx.set(dk,L);}L.push({h:E.domVal(s),e});}}
     check();
-    if(k===0){if(choicesOf(e.s).length)horizonCut++;if(lean)e.s=null;const x={lo:1,hi:Infinity,v:STOP,act:-1};e.iv.push(x);return x;}
+    if(k===0){const c=choicesOf(e.s).length>0;if(c)horizonCut++;if(lean)e.s=null;const x={lo:1,hi:Infinity,v:STOP,act:-1,cut:c};e.iv.push(x);return x;}
     const acts=expand(e);
     if(lean)e.s=null;
-    let best=STOP,bestAct=-1,lo=1,hi=Infinity;
+    let best=STOP,bestAct=-1,lo=1,hi=Infinity;const T={t:false};
     for(const ai of e.order){const A=acts[ai];
       const dc=A.drink?ONE:ZERO,ac=A.skip?ZERO:ONE;
       for(const b of A.br){if(b.g>=n)hi=Math.min(hi,b.g);else lo=Math.max(lo,b.g+1);}
       const vals=new Array(A.br.length).fill(null);
       const opt=()=>{let p=ZERO,d=dc,a=ac;
         for(let j=0;j<A.br.length;j++){const b=A.br[j],c=b.g>=n?GOAL:vals[j];
-          const u=c||(useDom?domBound(b,k-1,n-b.g):null);
+          const u=c||(useDom?domBound(b,k-1,n-b.g,T):null);
           if(u){p=add(p,mul(b.p,u.p));d=add(d,mul(b.p,u.d));a=add(a,mul(b.p,u.a));}else{p=add(p,b.p);a=add(a,mul(b.p,aMin));}}
         return {p,d,a};};
       if(PF){const t0=now();const o=opt();PF.optMs+=now()-t0;PF.optCalls++;
@@ -82,7 +82,7 @@ export function solveJavelin(model,opts={}){
       A.used=true;
       let cut=false;
       for(const j of A.ord){const b=A.br[j];if(b.g>=n)continue;
-        const r=value(b.ck,b.cs,k-1,n-b.g);if(lean)b.cs=null;vals[j]=r.v;lo=Math.max(lo,r.lo+b.g);hi=Math.min(hi,r.hi+b.g);
+        const r=value(b.ck,b.cs,k-1,n-b.g);if(r.cut)T.t=true;if(lean)b.cs=null;vals[j]=r.v;lo=Math.max(lo,r.lo+b.g);hi=Math.min(hi,r.hi+b.g);
         if(PF){const t0=now();const o=opt();PF.optMs+=now()-t0;PF.optCalls++;if(prune&&bestAct>=0&&pdaCmp(o,best)<0){cut=true;break;}}
         else if(prune&&bestAct>=0&&pdaCmp(opt(),best)<0){cut=true;break;}}
       if(cut){pruned++;continue;}
@@ -93,7 +93,7 @@ export function solveJavelin(model,opts={}){
       if(lexCmp(v,best)>0){best=v;bestAct=ai;}
     }
     if(lo>n||hi<n)throw Error('JAVELIN_INTERVAL');
-    const x={lo,hi,v:best,act:bestAct};e.iv.push(x);return x;
+    const x={lo,hi,v:best,act:bestAct,cut:T.t};e.iv.push(x);return x;
   }
   let status='complete',reason=null,root=null;
   const s0=W(model.root,0);const rootKey=keyOf(s0);
@@ -103,17 +103,19 @@ export function solveJavelin(model,opts={}){
     PF.unusedByType=byType;PF.unusedPre0=unusedPre;PF.unusedBranchesPre0=brUnusedPre;
     Object.assign(PF,{acts,unusedActs:unused,branches:brAll,unusedBranches:brUnused,trMs:Math.round(PF.trMs),optMs:Math.round(PF.optMs)});}
   const mem=globalThis.process?.memoryUsage?.();
-  const stats={profile:PF,dominance:useDom,domHits,memo:memoSize,expanded,transitions,pruned,memoHits,horizonCut,elapsedMs:Date.now()-started,beam,prune,heapUsedMiB:mem?Math.round(mem.heapUsed/1048576):null};
+  const stats={profile:PF,dominance:useDom,domHits,memo:memoSize,expanded,transitions,pruned,memoHits,horizonCut,cutReused,elapsedMs:Date.now()-started,beam,prune,heapUsedMiB:mem?Math.round(mem.heapUsed/1048576):null};
   const scope=beam>0?'試す手を各局面の上位 '+beam+' 個に絞った範囲での最良（全体での最適は未証明'+(horizonCut?'。操作数の上限 '+maxOps+' で切った状態 '+horizonCut+' 件':'')+'）'
-    :horizonCut===0?'上限なしでも最適（操作数の上限 '+maxOps+' で切った状態は0件）':'操作数の上限 '+maxOps+' の範囲での最適（上限で切った状態 '+horizonCut+' 件）';
+    :horizonCut===0&&cutReused===0?'上限なしでも最適（操作数の上限 '+maxOps+' で切った状態は0件）':'操作数の上限 '+maxOps+' の範囲での最適（上限で切った状態 '+horizonCut+' 件'+(cutReused?'、上限で切った覚えの使い回し '+cutReused+' 件':'')+'）';
   if(!root)return {status,reason,stats,kind:'incomplete',kindLabel:'未完了'};
   const rootScore=R(model.root.score);
   const summarize=v=>{const o={};for(const k of ['p','d','a']){o[k]=str(v[k]);o[k+'Num']=toNum(v[k]);}
     if(useEv){const x=add(rootScore,v.ev);o.ev=str(x);o.evNum=toNum(x);}if(useFl){const x=add(rootScore,v.fl);o.floor=str(x);o.floorNum=toNum(x);}return o;};
   function extract(){
-    const out=[];
+    const out=[],seen=new Map(),maxN=opts.extractMaxNodes??2e6,t0=Date.now(),maxT=opts.extractMaxMs??20000;
     function build(s,k,n){
-      const node={id:out.length,key:model.v6key(s),choice:null,edges:[]};out.push(node);
+      const sk=model.v6key(s)+'|'+k+'|'+n;const got=seen.get(sk);if(got!==undefined)return got;
+      if(out.length>=maxN||((out.length&1023)===0&&Date.now()-t0>maxT))throw Error('EXTRACT_LIMIT');
+      const node={id:out.length,key:model.v6key(s),choice:null,edges:[]};out.push(node);seen.set(sk,node.id);
       if(n<=0)return node.id;
       const e=memo.get(keyOf(W(s,0))+'|'+k);const x=e?.iv.find(x=>x.lo<=n&&n<=x.hi);if(!x)throw Error('EXTRACT_MEMO');
       if(x.act<0)return node.id;
@@ -124,7 +126,7 @@ export function solveJavelin(model,opts={}){
     return {version:'gas-finite-dag-v1',root:build(model.root,maxOps,rootNeed),nodes:out};
   }
   const best=root.v;
-  return {status,reason,stats,kind:beam>0?'restricted':'optimal',kindLabel:beam>0?'手を絞った範囲での最良（検証済みの方策）':'最適（証明済み）',scope,horizonFree:horizonCut===0,optimalityProven:beam===0,
+  return {status,reason,stats,kind:beam>0?'restricted':'optimal',kindLabel:beam>0?'手を絞った範囲での最良（検証済みの方策）':'最適（証明済み）',scope,horizonFree:horizonCut===0&&cutReused===0,optimalityProven:beam===0,
     pMaxWithinHorizon:beam>0?null:str(best.p),best:summarize(best),bestRaw:best,extract,summarize,follow:beam>0||status!=='complete'?null:follow};
   function follow(path,o2={}){
     let s=model.root,k=maxOps;

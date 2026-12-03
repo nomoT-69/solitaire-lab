@@ -1,12 +1,13 @@
-import {DEFAULT_ORDER,solveTomahawk,solveTomahawkAuto,tecnaiModel} from './tomahawk.mjs?v=1.17.12';
-import {heatCapScore} from './estimate.mjs?v=1.17.12';
-import {solveJavelin,javelinSupports,betterBest} from './javelin.mjs?v=1.17.12';
-import {solveBeyondGoal} from './beyond-goal.mjs?v=1.17.12';
+import {DEFAULT_ORDER,solveTomahawk,solveTomahawkAuto,tecnaiModel} from './tomahawk.mjs?v=1.24.0';
+import {heatCapScore} from './estimate.mjs?v=1.24.0';
+import {solveJavelin,javelinSupports,betterBest} from './javelin.mjs?v=1.24.0';
+import {solveBeyondGoal} from './beyond-goal.mjs?v=1.24.0';
 export {tecnaiModel};
 const summarizeV=v=>{const o={};for(const k of ['p','d','a']){o[k]=str(v[k]);o[k+'Num']=toNum(v[k]);}if(v.ev!==undefined){o.ev=str(v.ev);o.evNum=toNum(v.ev);}if(v.fl!==undefined){o.floor=str(v.fl);o.floorNum=toNum(v.fl);}return o;};
 function compactProv(model,opts,r){
   if(opts.compact===false||!r.extract||r.compacted)return r;
-  const dag=r.extract();const ex=opts.extras||[];const s0=R(model.root.score);
+  let dag;try{dag=r.extract();}catch(e){if(e.message==='EXTRACT_LIMIT')return null;throw e;}
+  const ex=opts.extras||[];const s0=R(model.root.score);
   const summarize=v=>{const o={};for(const k of ['p','d','a']){o[k]=str(v[k]);o[k+'Num']=toNum(v[k]);}
     if(ex.includes('ev')&&v.ev!==undefined){const x=add(s0,v.ev);o.ev=str(x);o.evNum=toNum(x);}
     if(ex.includes('floor')&&v.fl!==undefined){const x=add(s0,v.fl);o.floor=str(x);o.floorNum=toNum(x);}return o;};
@@ -58,7 +59,7 @@ export function solveAegis(model,opts={}){
   const key=r=>r.bestRaw;let prov=null;const MX=maxTracker(model,opts);
   const better=(a,b)=>!b||betterBest(key(a),key(b),opts);
   const offer=(r,label)=>{trials.push({solver:label,status:r.status,ms:r.stats?.elapsedMs,best:r.best&&[r.best.p,r.best.d,r.best.a]});MX.offer(r,label);
-    if(r.status==='complete'&&r.best&&(better(r,prov)||lostSwap(opts,label,r,prov))){prov=compactProv(model,opts,r);prov.solver=label;if(onUpdate)onUpdate(finish(prov,false));}
+    if(r.status==='complete'&&r.best&&(better(r,prov)||lostSwap(opts,label,r,prov))){const c=compactProv(model,opts,r);if(c){prov=c;prov.solver=label;if(onUpdate)onUpdate(finish(prov,false));}else trials.push({solver:label,note:'方策の取り出しが上限を超えたので使わない'});}
     else if(MX.on&&prov&&onUpdate&&r.status==='complete')onUpdate(finish(prov,false));};
   const finish=(r,done)=>MX.attach({...r,status:'provisional',kind:'provisional',optimalityProven:false,meetsAlpha:meets(opts,r),kindLabel:'暫定（検証済みの方策、最適は未証明）',trials:trials.slice(),final:done,
     proven:r.bestRaw&&r.bestRaw.p.n===r.bestRaw.p.d?'達成率 100% は最大（証明済み）。E[D]・E[A] の最適は未証明':'証明できた範囲なし（暫定の達成率が最大かは未証明）'});
@@ -69,7 +70,8 @@ export function solveAegis(model,opts={}){
     const r=solveJavelin(model,{...bm,beam:b,maxMs:stepMs(),orderHeat:opts.beamHeat??8,maxMemo:opts.beamMaxMemo??1e5});offer(r,'Javelin（上位'+b+'手'+((opts.beamHeat??8)?'・熱意の見込みの順':'')+(crit?'':'・達成率最大')+'）');if(r.status!=='complete')break;
     if(r.bestRaw&&r.bestRaw.p.n===0n)break;}
   const capsLeft=capStages(opts,caps);let memStop=Infinity;
-  const tryCap=(st,ms,asMax=false)=>{const cap=capLabel(st);const r=solveTomahawk(model,{...(asMax?{...opts,criterion:'max'}:opts),...capOpts(model,opts,st),maxStates:Infinity,maxMs:ms});if(opts.compact!==false)trim(model);
+  const keepOf=()=>{if(!opts.capKeepProv||!prov?.extract)return undefined;try{const d=prov.extract();const ks=new Set();for(const n of d.nodes){try{ks.add(JSON.parse(n.key)[0]);}catch(e){}}return ks;}catch(e){return undefined;}};
+  const tryCap=(st,ms,asMax=false)=>{const cap=capLabel(st);const r=solveTomahawk(model,{...(asMax?{...opts,criterion:'max'}:opts),...capOpts(model,opts,st),capKeep:keepOf(),maxStates:Infinity,maxMs:ms});if(opts.compact!==false)trim(model);
     if(r.status==='complete'&&r.optimalityProven&&!asMax){trials.push({solver:'Tomahawk（層の上限 '+cap+'、上限に当たらず完了）',status:r.status,ms:r.stats?.elapsedMs});r.solver='Tomahawk';r.trials=trials;MX.offer(r,'Tomahawk');return MX.attach(r);}
     if(r.reason==='MEMORY_LIMIT'){memStop=Math.min(memStop,st.cap);trials.push({solver:'Tomahawk（層の上限 '+cap+'）',status:r.status,reason:r.reason,ms:r.stats?.elapsedMs});return null;}
     offer(r,'Tomahawk（層の上限 '+cap+(asMax?'・達成率最大':'')+'）');return null;};
@@ -113,7 +115,7 @@ export function createAegisJob(model,opts={}){
     const done=()=>{J.totalMs+=Date.now()-started;return out(J.final);};
     if(J.final){J.totalMs+=Date.now()-started;return out(J.final);}
     const offer=(r,label)=>{J.trials.push({solver:label,status:r.status,ms:r.stats?.elapsedMs,best:r.best&&[r.best.p,r.best.d,r.best.a]});MX.offer(r,label);
-      if(r.status==='complete'&&r.best&&(better(r,J.prov)||lostSwap(opts,label,r,J.prov))){J.prov=compactProv(model,opts,r);J.prov.solver=label;if(onUpdate)onUpdate(out(finish(J.prov)));}
+      if(r.status==='complete'&&r.best&&(better(r,J.prov)||lostSwap(opts,label,r,J.prov))){const c=compactProv(model,opts,r);if(c){J.prov=c;J.prov.solver=label;if(onUpdate)onUpdate(out(finish(J.prov)));}}
       else if(MX.on&&J.prov&&onUpdate&&r.status==='complete')onUpdate(out(finish(J.prov)));};
     if(!J.quickDone){J.quickDone=true;const j=solveJavelin(model,{...opts,maxMs:Math.min(opts.quickMs??2000,left())});J.trials.push({solver:'Javelin',status:j.status,ms:j.stats.elapsedMs});
       if(j.status==='complete'&&lostKeep(opts,j)){j.solver='Javelin';j.trials=J.trials.slice();J.final=j;
@@ -151,20 +153,21 @@ export function createAegisJob(model,opts={}){
     if(!J.prov)return out({status:'incomplete',reason:'TIME_LIMIT',kind:'incomplete',kindLabel:'未完了',trials:J.trials.slice(),stats:{elapsedMs:Date.now()-started}});
     return out(finish(J.prov));
   }
+  const reusable=f=>!!f&&f.kind==='optimal'&&f.horizonFree!==false;
   function follow(path){
-    if(J.disposed)return null;const f=J.final;if(!f||typeof f.follow!=='function'||f.kind!=='optimal')return null;
-    const r=f.follow(path);if(r&&r.kind!=='optimal')return null;
+    if(J.disposed)return null;const f=J.final;if(!reusable(f)||typeof f.follow!=='function')return null;
+    const r=f.follow(path);if(r&&(r.kind!=='optimal'||r.horizonFree===false))return null;
     return r&&{...r,solver:f.solver,followed:true,resumable:false,resumeReason:'続きの局面の答え（最初の計算のグラフ・覚えから）'};
   }
   function retarget(target2,o2={}){
-    if(J.disposed)return null;const f=J.final;if(!f||typeof f.retarget!=='function'||f.kind!=='optimal')return null;
+    if(J.disposed)return null;const f=J.final;if(!reusable(f)||typeof f.retarget!=='function')return null;
     const r=f.retarget(target2,o2);return r&&{...r,solver:f.solver,retargeted:true,resumable:false,resumeReason:'目標・基準を変えた答え（最初の計算のグラフから）'};
   }
   function dispose(){J.disposed=true;J.early.res=null;J.exact.res=null;J.exact.last=null;J.cap.res=null;J.prov=null;J.final=null;}
-  return {run,follow,retarget,dispose,get state(){return {calls:J.calls,elapsedMs:J.totalMs,exactAbandoned:J.exact.abandoned,capIndex:J.cap.idx,final:!!J.final,canFollow:!J.disposed&&!!J.final&&typeof J.final.follow==='function'&&J.final.kind==='optimal'};}};
+  return {run,follow,retarget,dispose,get state(){return {calls:J.calls,elapsedMs:J.totalMs,exactAbandoned:J.exact.abandoned,capIndex:J.cap.idx,final:!!J.final,canFollow:!J.disposed&&reusable(J.final)&&typeof J.final.follow==='function'};}};
 }
 
-import {ZERO,ONE,R,add,sub,mul,cmp,str,toNum} from '../src/rational.mjs?v=1.17.12';
+import {ZERO,ONE,R,add,sub,mul,cmp,str,toNum} from '../src/rational.mjs?v=1.24.0';
 const sameAct=(a,b)=>JSON.stringify(a.raw??a)===JSON.stringify(b);
 function policyTree(model,dag){
   const build=(s,id)=>{const n=dag.nodes[id];

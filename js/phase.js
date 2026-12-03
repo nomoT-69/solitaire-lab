@@ -1,7 +1,7 @@
-import {D, checkCalcSettings, unsupported, itemInputs} from './data.js?v=1.17.12';
-import {firedOf} from './setup.js?v=1.17.12';
-import {S, save, deck, newPhase, defaultParams} from './store.js?v=1.17.12';
-import {h, num, sel} from './ui.js?v=1.17.12';
+import {D, checkCalcSettings, unsupported, itemInputs} from './data.js?v=1.24.0';
+import {firedOf, targetLeft} from './setup.js?v=1.24.0';
+import {S, save, deck, newPhase, defaultParams} from './store.js?v=1.24.0';
+import {h, num, sel} from './ui.js?v=1.24.0';
 
 export const MAX_DRINKS = 4;
 export const ZONES = [['hand', '手札', '1'], ['held', '保留', '2'], ['discard', '捨て札', '3'], ['removed', '除外', '4'], ['deck', '山札（自動）', '0']];
@@ -23,6 +23,17 @@ export const zoneOf = (P, u) => P.zones[u] || 'deck';
 export const growthOf = (P, en) => { const c = D.cardById.get(en.id); if (!c?.growth?.limit) return null; const lim = c.growth.limit; const n = P.assume[en.uid]?.grown ?? lim; return {n, lim}; };
 export const extraGrowth = (P, en) => ({score: P.assume[en.uid]?.score || 0, times: P.assume[en.uid]?.times || 0});
 export const setAssume = (P, u, k, v) => { P.assume[u] = {...P.assume[u], [k]: v}; };
+export function growthAssumed(dk, P) {
+  const seen = new Map();
+  for (const en of entries(dk, P)) {
+    if (zoneOf(P, en.uid) === 'removed') continue;
+    const g0 = growthOf(P, en); if (!g0) continue;
+    const g = {lim: g0.lim, n: Number.isFinite(g0.n) ? Math.min(g0.n, g0.lim) : g0.lim};
+    const name = D.cardById.get(en.id)?.name || String(en.id), k = name + '|' + g.n;
+    if (!seen.has(k)) seen.set(k, {name, ...g});
+  }
+  return [...seen.values()];
+}
 
 export function fpNeeds(dk, P) {
   const all = entries(dk, P);
@@ -48,7 +59,12 @@ export function validate(dk, P) {
   if (p.gameDeckCount !== null && p.gameDeckCount !== cnt('deck')) warn(`山札の枚数が合いません（振り分けから ${cnt('deck')} 枚／ゲームの画面 ${p.gameDeckCount} 枚）`);
   if (!(p.cardUses >= 1)) err('行動回数は1以上にしてください');
   if (!(p.target > 0)) err('目標点を入れてください');
+  else if (p.currentScore < 0) err('いまのスコアは 0 以上にしてください');
+  else if (p.currentScore > 0 && !(targetLeft(p) > 0)) err(`いまのスコア（${p.currentScore.toLocaleString('ja-JP')}）が目標点以上です（もう届いています）`);
   if (p.drinkCap !== null && p.drinkCap > P.drinksHeld.length) info(`ドリンクの上限（${p.drinkCap}本）が、持っている本数（${P.drinksHeld.length}本）より多いので、上限なしと同じです`);
+  if (dk.drinks.length && !P.drinksHeld.length) info('ドリンクは 0 本として計算します（デッキの登録は持ち物ではありません）。今持っているドリンクは、上のドリンク欄の＋で入れてください');
+  { const g = growthAssumed(dk, P); if (g.length) { const anyMax = g.some(x => x.n >= x.lim);
+    info('自己成長を ' + g.map(x => `${x.name}（${x.n}/${x.lim}${x.n >= x.lim ? '＝MAX' : ''}）`).join('・') + ' として計算します。' + (anyMax ? 'ゲームでまだ育っていなければ、札を押して回数を変えてください' : '（札の「成長」の印で変えられます）')); } }
   if (P.drinksHeld.length > MAX_DRINKS) err(`ドリンクが ${P.drinksHeld.length} 本です（持てるのは${MAX_DRINKS}本まで）`);
   if (!(p.enthusiasmBuff > 0)) err('熱意倍率は −100% より大きくしてください（ゲームの表示の「＋何%」を入れます）');
   if (!(p.trial > 0)) err('試験倍率は0%より大きくしてください');

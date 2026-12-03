@@ -1,7 +1,7 @@
-import {D, itemInputs, staminaTriggered} from './data.js?v=1.17.12';
-import {S, save, deck} from './store.js?v=1.17.12';
-import {buildSetup} from './setup.js?v=1.17.12';
-import {startSolve, cancelSolve, resumeSolve, canResume} from './solver.js?v=1.17.12';
+import {D, itemInputs, staminaTriggered} from './data.js?v=1.24.0';
+import {S, save, deck} from './store.js?v=1.24.0';
+import {buildSetup} from './setup.js?v=1.24.0';
+import {startSolve, cancelSolve, resumeSolve, canResume, noDrinkSolve, cancelNoDrink} from './solver.js?v=1.24.0';
 export {canResume};
 
 let lastOpts = null;
@@ -23,7 +23,7 @@ export function betterThan(a, b) {
   return x.pNum !== y.pNum ? x.pNum > y.pNum : x.dNum !== y.dNum ? x.dNum < y.dNum : x.aNum < y.aNum;
 }
 let rerender = () => {};
-export const setRerender = f => { rerender = () => { if (S.ui.tab === 'turn') f(); }; };
+export const setRerender = f => { rerender = () => { if (S.ui.tab === 'turn' || S.ui.tab === 'loop') f(); }; };
 
 const cardsMap = () => new Map(D.cards.map(c => [c.id, c]));
 const itemsMap = () => new Map(D.items.map(x => [x.id, x]));
@@ -35,7 +35,36 @@ export function phaseSig(P) {
   try { const {setup, target} = buildSetup({deck: deck(), phase: P, cards: cardsMap(), items: itemsFor(deck())}); return JSON.stringify([setup, target]); } catch { return null; }
 }
 
+export const loopInput = () => { const L = (S.loopIn ||= {turns: 3, trials: [], buffs: [], budget: 300});
+  const t0 = Math.round((S.phase?.params?.trial ?? 1) * 100); for (let i = 0; i < L.turns; i++) if (!(L.trials[i] > 0)) L.trials[i] = t0; return L; };
+export function loopProblems(L = loopInput(), setup = null) {
+  const errors = [], notes = [], NM = {enthusiasmBuff: '熱意倍率', scoreBuff: 'スコア上昇'};
+  try { setup ||= currentSetup().setup; } catch { setup = null; }
+  L.buffs.forEach((b, i) => {
+    const nm = `期限つきの倍率 ${i + 1}（${NM[b.type] || b.type}）`;
+    if (!NM[b.type]) errors.push(`${nm}：この種類はまだ入れられません。消してください`);
+    if (b.value == null || b.value === '') errors.push(`${nm}：＋何% かを入れてください`); else if (b.value < 0) errors.push(`${nm}：負の値は入れられません`);
+    if (!(Number.isInteger(+b.turns) && +b.turns >= 1)) errors.push(`${nm}：何ターンで切れるかを 1 以上の整数で入れてください`);
+    else if (+b.turns >= L.turns) notes.push(`${nm}：ループのターン数（${L.turns}）より前には切れないので、入れなくても同じです`);
+  });
+  if (setup) for (const [k, base, lab] of [['enthusiasmBuff', (setup.enthusiasmBuff ?? 1) - 1, '熱意倍率'], ['scoreBuff', setup.scoreBuff ?? 0, 'スコア上昇']]) {
+    const sum = L.buffs.filter(b => b.type === k && b.value > 0).reduce((a, b) => a + b.value / 100, 0);
+    if (sum > base + 1e-9) errors.push(`期限つきの${lab}の合計（＋${Math.round(sum * 100)}%）が、局面の${lab}（＋${Math.round(base * 100)}%）を超えています。期限つきの分は、局面の${lab}に含まれる分だけを入れてください`);
+  }
+  if (L.turns >= 5) notes.push('ループ5ターン以上：センブリソーダのドローは5回までです。計算もとても重くなります');
+  return {errors, notes};
+}
+const wantNoDrink = R => { const b = R?.best; return !!(R?.saveD && R.objective !== 'beyondGoal' && S.ui.tab !== 'loop' && b && b.dNum > 0 && b.pNum > 0 && R.setup?.drinks?.length); };
+function queueNoDrink(R) { if (R && RUN.status === 'table' && wantNoDrink(R)) R.noDrink = {queued: true}; }
+function startNoDrink(R) {
+  if (!wantNoDrink(R)) { if (R?.noDrink?.queued) delete R.noDrink; return; }
+  R.noDrink = {pending: true};
+  const fin = v => { R.noDrink = v; save(); if (S.result === R) rerender(); };
+  noDrinkSolve({setup: R.setup, target: R.target, calcSettings: R.calcSettings ?? null, maxMs: Math.min(30, S.settings.budgetSec ?? 60) * 1000}, {
+    done: x => fin(x), error: msg => fin({error: msg})});
+}
 export function startRun(over = {}, {keep = false} = {}) {
+  cancelNoDrink();
   const prev = keep ? S.result : null;
   const dk = deck(), P = S.phase;
   const {setup, target} = buildSetup({deck: dk, phase: P, cards: cardsMap(), items: itemsFor(deck())});
@@ -44,6 +73,15 @@ export function startRun(over = {}, {keep = false} = {}) {
   const beyond = !!P.params?.beyondGoal;
   const saveD = !beyond && !!P.params?.saveDrinks;
   const opts = {...(!saveD || st.both === false ? {criterion: 'max'} : {criterion: '95', both: true}), order: saveD ? st.order : 'pa', ...(beyond ? {beyondGoal: true} : {}), ...(st.testTree ? {treeLimit: st.testTree.limit, topPaths: st.testTree.top} : {}), extras: ['ev', 'floor'].filter(k => st.extras[k]), maxMs: Math.max(1, over.budgetSec ?? st.budgetSec) * 1000, maxStates: over.maxStates ?? st.maxStates};
+  if (S.ui.tab === 'loop') {
+    const L = loopInput();
+    const pr = loopProblems(L, setup);
+    if (pr.errors.length) { Object.assign(RUN, {status: 'error', error: 'ループの入力を直してください：' + pr.errors.join(' ／ ')}); rerender(); return; }
+    setup.loop = {trials: L.trials.slice(0, L.turns).map(v => v / 100), ...(L.buffs.length ? {buffs: L.buffs.filter(b => b.value != null && b.turns > 0).map(b => ({type: b.type, value: b.value / 100, turns: b.turns}))} : {})};
+    const fp = P.params.fullPowerCharge; if (fp != null && fp !== '') setup.fullPowerCharge = Number(fp);
+    for (const k of Object.keys(opts)) delete opts[k];
+    Object.assign(opts, {criterion: 'max', order: 'pa', loopTab: true, maxMs: L.budget * 1000, maxStates: st.maxStates, extras: {}, ...(globalThis.SL_DEBUG_LOOP_OPTS ? {loopDebug: globalThis.SL_DEBUG_LOOP_OPTS} : {}), ...(globalThis.SL_DEBUG_THROW_EXTRACT ? {debugThrowExtract: true} : {})});
+  }
   lastOpts = opts;
   Object.assign(RUN, {status: 'running', stage: '準備中', started: Date.now(), interim: null, interimTree: null, error: null, prev});
   S.result = null; S.play = null; save();
@@ -53,10 +91,12 @@ export function startRun(over = {}, {keep = false} = {}) {
     progress: m => { RUN.stage = m.stage; rerender(); },
     update: m => { RUN.interim = m.result; if (m.result?.tree) RUN.interimTree = m.result; rerender(); },
     result: m => {
-      const fresh = {...m.result, target, setup, phase: phase0, budgetSec: opts.maxMs / 1000, maxStates: opts.maxStates, calcSettings: S.calcSettings, deckId: dk.id, table: null, at: Date.now()};
+      const fresh = {...m.result, target, setup, phase: phase0, budgetSec: opts.maxMs / 1000, maxStates: opts.maxStates, calcSettings: S.calcSettings, deckId: dk.id, table: null, at: Date.now(), saveD};
       S.result = prev && fresh.kind !== 'optimal' && betterThan(prev, fresh) ? {...prev, budgetSec: fresh.budgetSec, maxStates: fresh.maxStates, keptPrev: true, table: prev.table} : fresh;
-      if (S.result.keptPrev) { RUN.status = 'done'; RUN.prev = null; save(); rerender(); return; } RUN.status = m.result.kind === 'incomplete' ? 'done' : 'table'; RUN.prev = null; RUN.stage = '比較表を計算中'; save(); rerender(); },
-    table: m => { if (S.result?.keptPrev) return; if (S.result) S.result.table = m.rows ? {rows: m.rows} : {note: m.note}; RUN.status = 'done'; save(); rerender(); },
+      if (S.result.keptPrev) { RUN.status = 'done'; RUN.prev = null; save(); rerender(); return; } RUN.status = m.result.kind === 'incomplete' ? 'done' : 'table'; RUN.prev = null; RUN.stage = '比較表を計算中';
+      queueNoDrink(S.result);
+      save(); rerender(); },
+    table: m => { if (S.result?.keptPrev) return; if (S.result) S.result.table = m.rows ? {rows: m.rows} : {note: m.note}; RUN.status = 'done'; startNoDrink(S.result); save(); rerender(); },
     error: m => { RUN.status = 'error'; RUN.error = m.message; rerender(); },
   });
   rerender();
@@ -72,10 +112,12 @@ export function resumeRun(addSec) {
     update: m => { RUN.interim = m.result; if (m.result?.tree) RUN.interimTree = m.result; rerender(); },
     result: m => {
       const fresh = {...m.result, target: prev.target, setup: prev.setup, phase: prev.phase, budgetSec: prev.budgetSec + addSec, maxStates: prev.maxStates,
-        calcSettings: prev.calcSettings, deckId: prev.deckId, table: null, at: Date.now(), resumedSec: (prev.resumedSec || 0) + addSec};
+        calcSettings: prev.calcSettings, deckId: prev.deckId, table: null, at: Date.now(), resumedSec: (prev.resumedSec || 0) + addSec, saveD: prev.saveD};
       S.result = fresh.kind !== 'optimal' && betterThan(prev, fresh) ? {...prev, budgetSec: fresh.budgetSec, resumable: fresh.resumable, keptPrev: true} : fresh;
-      S.play = null; RUN.status = m.result.kind === 'incomplete' ? 'done' : 'table'; RUN.prev = null; save(); rerender(); },
-    table: m => { if (!S.result?.keptPrev && S.result) S.result.table = m.rows ? {rows: m.rows} : {note: m.note}; RUN.status = 'done'; save(); rerender(); },
+      S.play = null; RUN.status = m.result.kind === 'incomplete' ? 'done' : 'table'; RUN.prev = null;
+      if (!S.result.keptPrev) queueNoDrink(S.result);
+      save(); rerender(); },
+    table: m => { if (!S.result?.keptPrev && S.result) S.result.table = m.rows ? {rows: m.rows} : {note: m.note}; RUN.status = 'done'; if (!S.result?.keptPrev) startNoDrink(S.result); save(); rerender(); },
     error: m => { RUN.status = 'error'; RUN.error = m.message; rerender(); },
   });
   rerender();

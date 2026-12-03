@@ -1,4 +1,4 @@
-import {parseSequence} from './dsl.mjs?v=1.17.12';
+import {parseSequence} from './dsl.mjs?v=1.24.0';
 
 export function parseCsv(text){
   const rows=[];let row=[],f='',q=false;
@@ -91,7 +91,7 @@ export function cardVariant(data,id,{c11n=null,abilities=[]}={}){
   v.effectNames=effectNames(v.actions);
   for(const a of ab){const act=abilityActions(a,base.baseId,data.abilities??ABILITIES);
     if(act===null)throw Error(a+' を付けられない札です（効果が未登録）: '+base.name);
-    v.actions.push(...parseSequence(act));}
+    for(const x of parseSequence(act))v.actions.push(x);}
   data.cards.set(key,v);return key;
 }
 

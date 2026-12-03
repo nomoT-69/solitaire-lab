@@ -1,22 +1,22 @@
 {
  "app": "Solitaire Lab",
- "gui": "1.17.12",
+ "gui": "1.24.0",
  "engine": {
   "name": "Aegis（Tecnai＋Javelin＋Tomahawk）",
-  "commit": "b056355",
-  "date": "2026-11-08"
+  "commit": "f39853e",
+  "date": "2026-12-02"
  },
  "data": {
   "name": "gakumas-tools",
   "url": "https://github.com/gakumas-tools/gakumas-tools",
-  "commit": "18005a8",
-  "fetched": "2026-11-01",
+  "commit": "89d0840",
+  "fetched": "2026-12-03",
   "license": "BSD-3-Clause"
  },
  "images": {
-  "commit": "9e8b9f3",
-  "fetched": "2026-11-03"
+  "commit": "89d0840",
+  "fetched": "2026-12-03"
  },
- "built": "2026-11-14",
+ "built": "2026-12-03",
  "variant": "画像あり"
 }

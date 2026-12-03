@@ -1,15 +1,15 @@
-import {D, search, itemInputs, staminaTriggered, hifSharedLimit, hifSharedKind, hifOldStyle, hifOk, lifeOn, lifeAble} from './data.js?v=1.17.12';
-import {firedOf} from './setup.js?v=1.17.12';
-import {S, save, uid, deck, newPhase, STANCES} from './store.js?v=1.17.12';
-import {h, pic, cardTile, popover, num, sel, toast, qtip} from './ui.js?v=1.17.12';
-import {ensurePhase, entries, zoneOf, growthOf, extraGrowth, setAssume, ZONES, ZNAME, MAX_DRINKS, growthBulk, fpNeeds} from './phase.js?v=1.17.12';
-import {renderAnswer, isStale} from './answer.js?v=1.17.12';
-import {renderSteps} from './steps.js?v=1.17.12';
-import {currentSetup} from './run.js?v=1.17.12';
+import {D, search, itemInputs, staminaTriggered, hifSharedLimit, hifSharedKind, hifOldStyle, hifOk, lifeOn, lifeAble} from './data.js?v=1.24.0';
+import {firedOf, targetLeft} from './setup.js?v=1.24.0';
+import {S, save, uid, deck, newPhase, STANCES} from './store.js?v=1.24.0';
+import {h, pic, cardTile, popover, num, sel, toast, qtip} from './ui.js?v=1.24.0';
+import {ensurePhase, entries, zoneOf, growthOf, extraGrowth, setAssume, ZONES, ZNAME, MAX_DRINKS, growthBulk, fpNeeds} from './phase.js?v=1.24.0';
+import {renderAnswer, isStale} from './answer.js?v=1.24.0';
+import {renderSteps} from './steps.js?v=1.24.0';
+import {currentSetup, loopInput, loopProblems} from './run.js?v=1.24.0';
 
 let showMore = false;
 
-export function renderTurn(root, rerender) {
+export function renderTurn(root, rerender, mode = {}) {
   const dk = deck();
   if (!dk) { root.append(h('section.panel.empty-start', {}, h('h2', 'はじめに'), h('p', 'デッキを作ると、ここでソリティアの局面を入れて計算できます。'),
     h('button.big.pri', {onclick: () => { S.ui.tab = 'deck'; save(); rerender(); }}, 'デッキを作る →'))); return; }
@@ -91,8 +91,11 @@ export function renderTurn(root, rerender) {
     h('div.hudrow', {},
       h('div.stances', {}, h('span.sl', '指針', qtip('ゲームの画面の、今の指針。温存・強気の「2段階」は、指針の段階が2のとき')), h('div.seg', {}, STANCES.map(([v, t]) => h('button', {class: 'st ' + v + (p.stance === v ? ' on' : ''), onclick: () => setp('stance')(v)}, t)))),
       stepper('行動回数', 'cardUses', {min: 1, max: 20, tip: 'このターンに、まだ札を使える回数（ゲームの画面のスキルカード使用数）'}),
-      h('div.tgtwrap', {}, field('目標点', 'target', {width: 9, cls: 'big', tip: 'このターンで届かせたい点数。プレイの途中から作った局面では、それまでに入った点を引いた値'}),
-        h('div.tgtbtns', {}, [1400000, 2400000].map(v => h('button.mini', {class: p.target === v ? 'on' : '', onclick: () => setp('target')(v)}, v / 10000 + '万'))))),
+      h('div.tgtrow', {style: {display: 'flex', gap: '14px', alignItems: 'flex-start'}},
+        h('div.tgtwrap', {}, field('目標点', 'target', {width: 9, cls: 'big', tip: 'ゲームの画面の目標点をそのまま入れます。試験の途中なら、右の「いまのスコア」に今のスコアを入れると、残りの点で計算します'}),
+          h('div.tgtbtns', {}, [1400000, 2400000].map(v => h('button.mini', {class: p.target === v ? 'on' : '', onclick: () => setp('target')(v)}, v / 10000 + '万')))),
+        h('div.tgtwrap.cur', {}, field('いまのスコア', 'currentScore', {width: 8, cls: 'big', tip: 'ゲームの画面の、今のスコア。試験の最初なら空欄（0）。計算は「目標点 − いまのスコア」に届く確率で行います'}),
+          p.currentScore > 0 && p.target > 0 && h('small.hint.left', {style: {display: 'block', marginTop: '4px'}}, targetLeft(p) > 0 ? `残り ${targetLeft(p).toLocaleString('ja-JP')} 点で計算します` : 'もう目標点に届いています')))),
     h('div.lastexam', {},
       h('div.opt', {}, h('div.optrow', {}, h('label.f', {}, h('input', {type: 'checkbox', checked: !!p.saveDrinks && !p.beyondGoal, onchange: e => { p.saveDrinks = e.target.checked; if (e.target.checked) p.beyondGoal = false; touch(); }}), 'ドリンクを温存する', h('span.hiftag', 'HIF 1回目の試験におすすめ')), qtip('HIF（試験が2回続くシナリオ）の1回目で、2回目のためにドリンクを残したいときに入れます。入れると、届く確率 → ドリンク → 手数 の順で比べ、ドリンクを少なく使う手を選びます。ほかのシナリオ・HIF の2回目では入れなくてかまいません（ドリンクは比べず、届く確率 → 手数 の順）')),
         p.saveDrinks && !p.beyondGoal && h('label.f.both', {}, h('input', {type: 'checkbox', checked: S.settings.both !== false, onchange: e => { S.settings.both = e.target.checked; touch(); }}), '95%の答えも出す（少し遅くなる）')),
@@ -101,9 +104,10 @@ export function renderTurn(root, rerender) {
       field('熱意', 'enthusiasm', {tip: 'ゲームの画面の、今の熱意の値'}), field('熱意追加', 'enthusiasmBonus', {tip: 'ゲームの画面の、熱意追加の値'}),
       field('熱意倍率', 'enthusiasmBuff', {step: 10, plus: true, tip: 'ゲームの表示の「＋何%」をそのまま入れる（P アイテムなどで上がった分も含む）'}),
       field('試験倍率', 'trial', {step: 1, pct: true, tip: '試験全体の倍率（%）。例：4426'}),
-      fpNeeds(dk, P).fp && field('全力値', 'fullPowerCharge', {width: 4, tip: 'ゲームの画面の、今の全力値。アンダンテなど全力値がコストの札は、足りるときだけ使える（空欄は 0）'}),
+      (fpNeeds(dk, P).fp || mode.loop) && field('全力値', 'fullPowerCharge', {width: 4, tip: 'ゲームの画面の、今の全力値。アンダンテなど全力値がコストの札は、足りるときだけ使える（空欄は 0）'}),
       fpNeeds(dk, P).cfp && field('累計の全力値', 'cumulativeFullPowerCharge', {width: 4, tip: 'このステージで、これまでに増えた全力値の合計（ブースト・ラッシュなどの点に使う）。空欄なら仮に 7 で計算'}),
-      h('div.drinks', {}, h('span.sl', `ドリンク ${P.drinksHeld.length}/${MAX_DRINKS}`, qtip(`今持っているドリンク。＋・−で本数を変える（持てるのは${MAX_DRINKS}本まで）`)),
+      h('div.drinks', {}, h('span.sl', `ドリンク（所持）${P.drinksHeld.length}/${MAX_DRINKS}`, qtip(`今持っているドリンク。＋・−で本数を変える（持てるのは${MAX_DRINKS}本まで）。デッキに登録しただけでは 0 本です`)),
+        dk.drinks.length > 0 && h('small.hint.left', P.drinksHeld.length ? `所持 ${P.drinksHeld.length} 本。ほかにも持っていれば＋で入れてください` : '今は 0 本です。持っているドリンクは＋で入れてください'),
         dk.drinks.length ? h('div.dchips', dk.drinks.map(id => { const d = D.drinks.find(x => x.id === id); const n = drinkCount(id);
           return h('span.dchip', {class: n ? 'on' : '', title: d?.name},
             pic('drinks', id, d?.name || '?', 28), h('span.dn', d?.name),
@@ -193,7 +197,11 @@ export function renderTurn(root, rerender) {
     h('ul', {}, P.carry.warns.map(w => h('li.warn', w)), P.carry.notes.map(n => h('li', n))));
 
   const handHint = '札を押すと置き場を選べます（キー 1:手札 2:保留 3:捨て札 4:除外 0:山札）。ドラッグでも動かせます';
-  const left = h('div.turnleft', {}, carry, hud,
+  const loopBox = null;
+  const loopTurns = null;
+  const playing = !!(S.result && !isStale() && S.play?.steps?.length);
+  const firstNote = playing && h('p.hint.firstnote', {style: {margin: '0 0 8px'}}, '左は、計算した最初の局面です（プレイの途中の手札・点は、右の案内と「全手順の表」に出ます。途中から計算し直すときは、右の「ここから局面を作る」）。');
+  const left = h('div.turnleft', {}, firstNote, carry, loopBox, loopTurns, hud,
     h('section.panel.board', {},
       h('div.handrow', {}, zoneBox('hand', '手札', {size: 'large', limit: 5, hint: handHint}), zoneBox('held', '保留', {size: 'small', limit: 2})),
       zoneBox('deck', '山札', {hint: '山札＝デッキ全体 − ほかの置き場（自動で数えます）。札を押して「手札へ」'}),

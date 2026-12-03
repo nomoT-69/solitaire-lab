@@ -1,6 +1,6 @@
-import {S, STANCES, save} from './store.js?v=1.17.12';
-import {D} from './data.js?v=1.17.12';
-import {h, fmt} from './ui.js?v=1.17.12';
+import {S, STANCES, save} from './store.js?v=1.24.0';
+import {D} from './data.js?v=1.24.0';
+import {h, fmt} from './ui.js?v=1.24.0';
 
 const ST = Object.fromEntries(STANCES);
 const MAX_ROWS = 3000;
@@ -25,15 +25,15 @@ const sign = x => (x > 0 ? '+' : x < 0 ? '−' : '±') + fmt(Math.abs(x));
 const pct = x => { const v = x * 100; if (v > 0 && v < 0.01) return Number(v.toPrecision(2)) + '%'; return (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')) + '%'; };
 const delta = (a, b, f = v => fmt(v)) => b === a ? f(b) : `${sign(b - a)} → ${f(b)}`;
 const factorText = v => '+' + (v - 100) + '%';
-export const eotOf = e => { const hs = (e?.hits || []).filter(x => x.via === 'endOfTurn'); if (!hs.length) return null;
+export const eotOf = e => { const hs = (e?.hits || []).filter(x => x.via === 'endOfTurn' || x.phase === 'loop'); if (!hs.length) return null;
   const total = hs.reduce((t, x) => t + x.v * (x.times || 1), 0);
-  const names = [...new Set([...hs].sort((x, y) => (y.phase === 'card') - (x.phase === 'card')).map(x => (x.src || '効果') + (x.phase === 'card' ? '（再演）' : '')))];
+  const names = [...new Set([...hs].sort((x, y) => (y.phase === 'card') - (x.phase === 'card')).map(x => x.phase === 'loop' ? 'オバドラループ（ループのターンの点）' : (x.src || '効果') + (x.phase === 'card' ? '（再演）' : '')))];
   return {total, label: 'ターン終わり：' + names.join('・')}; };
 const cells = r => {
   if (r.type === 'end') return {step: '', act: r.n.cut ? 'ほかの引き（この先は省略）' : r.n.reached ? `終わり：目標に届いた` : '終わり：目標に届かない', drawn: '', p: '', path: pct(r.pathP),
     score: fmt(r.n.st?.score ?? r.n.score), heat: '', extra: '', factor: '', bonus: '', stance: '', uses: '', drinks: '', future: r.n.cut ? pct(r.n.p) : r.n.reached ? '100%' : '0%'};
   const a = r.n.st, b = r.c.st;
-  return {step: String(r.step), act: r.n.act + (r.n.lost ? '（届かない：点を伸ばす手）' : ''), drawn: r.e.drawn.length ? r.e.drawn.map(x => x.name).join('・') : (r.branching ? '（ドロー札なし）' : ''),
+  return {step: String(r.step), act: r.n.act + (r.n.lost ? '（届かない：点を伸ばす手）' : ''), drawn: r.e.drawn.length ? r.e.drawn.map(x => x.name).join('・') : (r.branching ? (r.n.kind === 'loopPlan' || (r.n.kind === 'endTurn' && r.c?.end) ? '（ループの引き）' : '（ドロー札なし）') : ''),
     p: r.branching ? `${r.e.pText}（${pct(r.e.p)}）` : '', path: pct(r.pathP),
     score: delta(a.score, b.score - (eotOf(r.e)?.total || 0)), heat: delta(a.heat, b.heat), extra: delta(a.extra, b.extra),
     factor: a.factor === b.factor ? factorText(b.factor) : `${sign(b.factor - a.factor)}% → ${factorText(b.factor)}`,

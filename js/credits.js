@@ -1,6 +1,6 @@
-import {D, CONTACT} from './data.js?v=1.17.12';
-import {h} from './ui.js?v=1.17.12';
-import {STATUS} from './result.js?v=1.17.12';
+import {D, CONTACT} from './data.js?v=1.24.0';
+import {h} from './ui.js?v=1.24.0';
+import {STATUS} from './result.js?v=1.24.0';
 
 export function renderCredits(root) {
   const v = D.version;

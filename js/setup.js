@@ -1,4 +1,4 @@
-import {lifeOn, LIFE_TIMES} from './data.js?v=1.17.12';
+import {lifeOn, LIFE_TIMES} from './data.js?v=1.24.0';
 export function buildSetup({deck, phase, cards, items}) {
   const P = phase, p = P.params;
   const all = [...deck.cards, ...P.extra];
@@ -38,7 +38,7 @@ export function buildSetup({deck, phase, cards, items}) {
   if (Number.isFinite(p.cumulativeFullPowerCharge)) setup.cumulativeFullPowerCharge = p.cumulativeFullPowerCharge;
   const au = {}; for (const [a, m] of Object.entries(P.abilityUses || {})) for (const [id, n] of Object.entries(m || {})) if (n > 0) (au[a] ||= {})[id] = n;
   if (Object.keys(au).length) setup.abilityUses = au;
-  return {setup, target: p.target};
+  return {setup, target: targetLeft(p)};
 }
 
 export function firedOf(st, i, max) {
@@ -54,3 +54,4 @@ function itemSpec(id, st, info) {
   else if (info?.limit && Number.isInteger(st.remaining)) o.limits = [st.remaining];
   return o;
 }
+export const targetLeft = p => (p.target ?? 0) - (p.currentScore || 0);

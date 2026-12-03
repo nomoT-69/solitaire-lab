@@ -1,6 +1,6 @@
-import {parseCsv, loadData, cardVariant} from '../engine/talos/data.mjs?v=1.17.12';
-import {defaultSettings as defaultCalcSettings, validateSettings, applySettings} from '../engine/talos/settings.mjs?v=1.17.12';
-import {unsupportedList, pItemInputs} from '../engine/talos/support.mjs?v=1.17.12';
+import {parseCsv, loadData, cardVariant} from '../engine/talos/data.mjs?v=1.24.0';
+import {defaultSettings as defaultCalcSettings, validateSettings, applySettings} from '../engine/talos/settings.mjs?v=1.24.0';
+import {unsupportedList, pItemInputs} from '../engine/talos/support.mjs?v=1.24.0';
 
 const CSV_KEY = 'aegis.csv.v1';
 export const HIDDEN_CARDS = new Set([]);

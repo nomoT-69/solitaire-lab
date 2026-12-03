@@ -1,5 +1,5 @@
-import {createEngine as createTalos} from './engine.mjs?v=1.17.12';
-import {createEngine as createTecnai} from './tecnai.mjs?v=1.17.12';
+import {createEngine as createTalos} from './engine.mjs?v=1.24.0';
+import {createEngine as createTecnai} from './tecnai.mjs?v=1.24.0';
 const frac=s=>{const [n,d='1']=String(s).split('/');return Number(n)/Number(d);};
 function perms(a){const out=[];const cnt=new Map();for(const v of a)cnt.set(v,(cnt.get(v)||0)+1);const ks=[...cnt.keys()].sort();const cur=[];
   (function f(){if(cur.length===a.length){out.push(cur.slice());return;}for(const k of ks){const n=cnt.get(k);if(!n)continue;cnt.set(k,n-1);cur.push(k);f();cur.pop();cnt.set(k,n);}})();return out;}
@@ -7,7 +7,7 @@ const r12=v=>Number(v).toPrecision(12);
 const ordStr=m=>[...m].filter(([,p])=>p>1e-15).map(([k,p])=>k+'='+r12(p)).sort().join(';');
 const put=(m,k,p)=>m.set(k,(m.get(k)||0)+p);
 function deckSig(v,kind){
-  const content=[];const c0=v.deck[0];content.push(...c0.bag);if(kind==='talos')content.push(...c0.mask.filter(m=>m!=='*'));else for(const g of c0.segs)content.push(...g.fixed);
+  const content=[];const c0=v.deck[0];for(const x of c0.bag)content.push(x);if(kind==='talos'){for(const m of c0.mask)if(m!=='*')content.push(m);}else for(const g of c0.segs)for(const x of g.fixed)content.push(x);
   if(content.length<=8){const out=new Map();
     for(const c of v.deck){const w=frac(c.p),bp=perms(c.bag);
       const masks=kind==='talos'?[c.mask]:c.segs.map(g=>perms([...Array(g.stars).fill('*'),...g.fixed])).reduce((acc,ps)=>acc.flatMap(a=>ps.map(p=>a.concat(p))),[[]]);

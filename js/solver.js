@@ -1,4 +1,4 @@
-import {D} from './data.js?v=1.17.12';
+import {D} from './data.js?v=1.24.0';
 
 class PcWorker {
   constructor() {
@@ -13,7 +13,7 @@ class PcWorker {
   terminate() { if (this.dead) return; this.dead = true; this.chain.then(() => { this.es?.close(); if (this.id) fetch(PC_BASE() + '__pc/kill?id=' + this.id, {method: 'POST'}); }); }
 }
 const PC_BASE = () => '/';
-const mkWorker = () => globalThis.PC_MODE ? new PcWorker() : new Worker(new URL('./worker.js?v=1.17.12', import.meta.url), {type: 'module'});
+const mkWorker = () => globalThis.PC_MODE ? new PcWorker() : new Worker(new URL('./worker.js?v=1.24.0', import.meta.url), {type: 'module'});
 
 let worker = null, seq = 0, H = null, resumable = false, followable = false, partial = false, expandCb = new Map(), expandSeq = 0;
 export function startSolve({setup, target, opts, calcSettings, follow = null}, handlers) {
@@ -59,6 +59,18 @@ export function startInspect({ids, calcSettings, opts}, {done, error}) {
   inspector.postMessage({type: 'inspect', id: 1, csv: D.csv, calcSettings, ids, opts});
 }
 export function cancelInspect() { inspector?.terminate(); inspector = null; }
+
+let noDrinkW = null;
+export function noDrinkSolve({setup, target, calcSettings, maxMs}, {done, error}) {
+  noDrinkW?.terminate();
+  const w = noDrinkW = mkWorker();
+  const end = () => { w.terminate(); if (noDrinkW === w) noDrinkW = null; };
+  w.onmessage = e => { if (e.data.type === 'noDrink') done(e.data.result); else if (e.data.type === 'error') error(e.data.message); end(); };
+  w.onerror = e => { error('計算のスレッドで問題が起きました：' + (e.message || '読み込みの失敗')); end(); };
+  w.postMessage({type: 'noDrink', id: 1, csv: D.csv, setup, target, calcSettings, maxMs});
+}
+export const cancelNoDrink = () => { noDrinkW?.terminate(); noDrinkW = null; };
+export const noDrinkRunning = () => !!noDrinkW;
 
 export function turnEnd({setup, target, calcSettings, path}, {done, error}) {
   const w = mkWorker();

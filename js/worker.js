@@ -1,9 +1,9 @@
-import * as T from '../engine/talos/tomahawk.mjs?v=1.17.12';
-import * as A from '../engine/talos/aegis.mjs?v=1.17.12';
-import * as S from '../engine/talos/settings.mjs?v=1.17.12';
-import * as Q from '../engine/src/rational.mjs?v=1.17.12';
-import * as V from '../engine/src/policy-eval.mjs?v=1.17.12';
-import * as I from '../engine/talos/inspect.mjs?v=1.17.12';
+import * as T from '../engine/talos/tomahawk.mjs?v=1.24.0';
+import * as A from '../engine/talos/aegis.mjs?v=1.24.0';
+import * as S from '../engine/talos/settings.mjs?v=1.24.0';
+import * as Q from '../engine/src/rational.mjs?v=1.24.0';
+import * as V from '../engine/src/policy-eval.mjs?v=1.24.0';
+import * as I from '../engine/talos/inspect.mjs?v=1.24.0';
 
 const NEED = [[T, 'tecnaiModel'], [T, 'solveTomahawk'], [A, 'solveAegis'], [S, 'loadDataWithSettings'], [S, 'defaultSettings'], [Q, 'R'], [Q, 'parse'], [Q, 'toNum'], [Q, 'str'], [V, 'evalPolicyExact'], [I, 'inspectCards']];
 const shapeErrors = NEED.filter(([m, k]) => typeof m[k] !== 'function').map(([, k]) => k);
@@ -21,6 +21,7 @@ const dropJob = () => { try { J?.job?.dispose?.(); } catch {} try { if (F && F.j
 const MAX_HEAP_MIB = 3000;
 const CAPS = [20000, 100000];
 const MAX_EST_MIB = 2400;
+const LOOP_CAPS = [20000, 50000];
 const dataKey = m => JSON.stringify([m.calcSettings || null, m.csv.skillCards.length]);
 const followKey = (m, o) => JSON.stringify([m.calcSettings || null, m.csv.skillCards.length, o.criterion, o.order, o.extras]);
 const critOf = o => ({...(o.criterion === 'max' ? {criterion: 'max'} : {alpha: ALPHA[o.criterion], ...(o.both ? {alsoMax: true} : {})}), playOnLost: o.playOnLost !== false, playOnLostDrinks: !String(o.order || '').startsWith('d')});
@@ -114,6 +115,16 @@ self.onmessage = e => {
     } catch (err) { post('error', {message: String(err?.message || err)}); }
     return;
   }
+  if (m.type === 'noDrink') {
+    try {
+      if (shapeErrors.length) throw Error('エンジンの形が合いません（見つからない関数：' + shapeErrors.join('、') + '）');
+      const t0 = Date.now();
+      const model = T.tecnaiModel(dataFor(m.csv, m.calcSettings), {...m.setup, drinks: []}, m.target);
+      const r = A.solveAegis(model, {criterion: 'max', order: ['p', 'a'], maxMs: m.maxMs, playOnLost: false});
+      post('noDrink', {result: r.best ? {pNum: r.best.pNum, pText: pct(r.best.pNum), kind: r.kind, ms: Date.now() - t0} : {pNum: null, kind: r.kind || 'incomplete', ms: Date.now() - t0}});
+    } catch (err) { post('error', {message: String(err?.message || err)}); }
+    return;
+  }
   if (m.type === 'nextTurn') {
     try {
       if (shapeErrors.length) throw Error('エンジンの形が合いません（見つからない関数：' + shapeErrors.join('、') + '）');
@@ -156,8 +167,8 @@ self.onmessage = e => {
     post('progress', {stage: 'データを読み込み中', ms: 0});
     const data = dataFor(m.csv, m.calcSettings);
     post('progress', {stage: '局面を作成中', ms: Date.now() - t0});
-    const model = T.tecnaiModel(data, m.setup, m.target);
     const o = m.opts;
+    const model = T.tecnaiModel(data, m.setup, m.target);
     const base = {order: o.order.split(''), extras: o.extras, maxMs: o.maxMs, maxStates: o.maxStates, maxHeapMiB: o.maxHeapMiB ?? MAX_HEAP_MIB, maxEstMiB: 'maxEstMiB' in o ? o.maxEstMiB : MAX_EST_MIB, caps: o.caps || CAPS};
     if (o.beyondGoal) {
       dropJob(); F = null;
@@ -198,13 +209,26 @@ self.onmessage = e => {
       }
     }
     dropJob();
+    if (self.tryPcPolicy && o.maxOnly && !m.follow) {
+      const left = () => Math.max(0, Math.floor(o.maxMs - (Date.now() - t0)));
+      const answer = self.tryPcPolicy(data, m, {...base, ...o, maxMs: Math.floor(left() / 2)},
+        () => post('progress', {stage: 'ドリンク温存の手順を計算中（Rust）', ms: Date.now() - t0}));
+      if (answer?.result.status === 'complete') {
+        const out = summarize1(answer.model, answer.result, o, Date.now() - t0, true);
+        out.canFollow = false;
+        post('result', {result: out});
+        tableAfter(model, answer.result, base, left(), post, t0);
+        return;
+      }
+      base.maxMs = left();
+    }
     const crit = critOf(o);
-    post('progress', {stage: '計算中（Javelin → Tomahawk）', ms: Date.now() - t0});
+    post('progress', {stage: '計算中（速い計算 → 厳密な計算）', ms: Date.now() - t0});
     const onUpdate = interimPoster(post, t0, (u, ms, full) => summarize(model, u, o, ms, full));
     let r;
     if (typeof A.createAegisJob === 'function') {
       const job = A.createAegisJob(model, {...base, ...crit});
-      r = job.run({maxMs: o.maxMs, maxStates: o.maxStates, onUpdate});
+      r = job.run({maxMs: base.maxMs, maxStates: o.maxStates, onUpdate});
       if (r.resumable) J = {job, model, o, base, key: followKey(m, o), dataKey: dataKey(m)}; else keepForFollow(job, r, followKey(m, o), model, dataKey(m));
     } else r = A.solveAegis(model, {...base, ...crit, onUpdate});
     const out = summarize(model, r, o, Date.now() - t0, true);
@@ -222,7 +246,7 @@ function interimPoster(post, t0, sum) {
     try {
       const now = Date.now(), full = now - last >= 5000 && cost <= (now - t0) / 4;
       const r = sum(u, now - t0, full);
-      if (full) { cost += Date.now() - now; last = Date.now(); r.final = false; r.interimTree = true; }
+      if (full && !r.treeSkipped) { cost += Date.now() - now; last = Date.now(); r.final = false; r.interimTree = true; }
       post('update', {result: r});
     } catch {}
   };
@@ -238,6 +262,7 @@ const REASON = {MEMORY_LIMIT: 'メモリの上限', GROWTH_LIMIT: 'メモリに�
 
 const fmtBest = b => b && ({p: b.p, d: b.d, a: b.a, pNum: b.pNum, dNum: b.dNum, aNum: b.aNum, pText: pct(b.pNum), ev: b.ev ?? null, floor: b.floor ?? null, evNum: b.evNum ?? null, floorNum: b.floorNum ?? null, evIfReachedNum: b.evIfReachedNum ?? null});
 
+const loopPlanLabel = (name, i) => 'ループの回し方：' + (name ? name.replace(/^ループ：/, '').replace(/(\d{4,})点/, (_, n) => (+n).toLocaleString('ja-JP') + '点') : i === 0 ? '平均が最大の打ち方' : '打ち方' + i) + 'で回す';
 function actLabel(model, a) {
   if (!a) return '止める（何もしない）';
   const E = model.engine;
@@ -248,6 +273,7 @@ function actLabel(model, a) {
   if (a.type === 'card') return `${a.name}${sel}`;
   if (a.type === 'drink') return `${a.name}${sel}${a.noSelect ? '（保留する札なし）' : ''}`;
   if (a.type === 'endTurn') return 'ターン終了';
+  if (a.type === 'loopPlan') return loopPlanLabel(a.name, a.i);
   return a.name || a.type;
 }
 const actIcon = a => a && (a.type === 'card' ? {kind: 'cards', id: a.id} : a.type === 'drink' ? {kind: 'drinks', id: a.id} : null);
@@ -286,6 +312,27 @@ function regGain(model, s, act, child, reg) {
   } catch { return null; }
 }
 
+function firstMoves(model) {
+  try {
+    const E = model.engine, s = model.root, d = E.describe(s);
+    const cs = model.choices(s);
+    const moves = cs.map(a => { const raw = a.raw ?? a; const gs = model.branches(s, a).map(b => b.s.score - s.score);
+      return {label: actLabel(model, raw), kind: raw.type, lo: Math.min(...gs), hi: Math.max(...gs), split: gs.length > 1}; });
+    const ok = new Set(cs.map(a => a.raw ?? a).filter(a => a.type === 'card').map(a => a.ty));
+    const fpCost = c => (c?.cost || []).reduce((x, y) => x + (y.kind === 'action' && y.lhs === 'fullPowerCharge' && y.op === '-=' && y.rhs?.t === 'num' ? y.rhs.v : 0), 0);
+    const COND = {isStrength: '強気のときだけ使える', isPreservation: '温存のときだけ使える', isLeisure: 'のんびりのときだけ使える', isFullPower: '全力のときだけ使える'};
+    const why = c => {
+      if (!(d.uses > 0)) return '行動回数が 0';
+      const need = fpCost(c); if (need > (d.fullPowerCharge ?? 0)) return `全力値が足りない（要る ${need}・今 ${d.fullPowerCharge ?? 0}）`;
+      const cond = (c?.usable || []).map(e => e.t === 'id' && COND[e.name]).filter(Boolean);
+      return cond.length ? cond.join('・') + '（今の指針では使えない）' : '使える条件を満たしていない';
+    };
+    const seen = new Set(), unusable = [];
+    for (const ty of tys(s.hand)) { if (ok.has(ty) || seen.has(ty)) continue; seen.add(ty); const c = E.types[ty]?.card; unusable.push({name: c?.name ?? '札', why: why(c)}); }
+    return {moves, unusable, uses: d.uses, stance: d.stance, heat: d.enthusiasm};
+  } catch (e) { return {error: String(e.message || e)}; }
+}
+
 function stOf(E, s) {
   const d = E.describe(s);
   return {score: s.score, heat: d.enthusiasm, extra: d.extra, factor: d.factor, bonus: d.bonus, stance: d.stance, uses: d.uses, drinks: (d.drinks || []).length};
@@ -320,7 +367,7 @@ function playTree(model, pol, s0 = model.root, id0 = pol.root, base = []) {
   function valueOf0(s, id) {
     const n = pol.nodes[id];
     if (n.choice === null) return [s.score >= model.target ? 1 : 0, 0, 0];
-    let p = 0, d = n.choice.type === 'drink' ? 1 : 0, a = n.choice.type === 'skip' ? 0 : 1;
+    let p = 0, d = n.choice.type === 'drink' ? 1 : 0, a = n.choice.type === 'skip' || n.choice.type === 'loopPlan' ? 0 : 1;
     model.branches(s, actOf(s, n)).forEach((b, i) => { const [cp, cd, ca] = valueOf(b.s, n.edges[i].next); p += b.pFloat * cp; d += b.pFloat * cd; a += b.pFloat * ca; });
     return [p, d, a];
   }
@@ -335,7 +382,7 @@ function playTree(model, pol, s0 = model.root, id0 = pol.root, base = []) {
     let ex = null;
     if (typeof E.explain === 'function') { try { ex = new Map(E.explain(s, act.raw ?? act).branches.map(x => [E.canon(x.s) + '|' + x.s.score, x])); } catch { ex = null; } }
     const idx = nodes.length; nodes.push(me);
-    let p = 0, d = n.choice.type === 'drink' ? 1 : 0, a = n.choice.type === 'skip' ? 0 : 1;
+    let p = 0, d = n.choice.type === 'drink' ? 1 : 0, a = n.choice.type === 'skip' || n.choice.type === 'loopPlan' ? 0 : 1;
     br.forEach((b, i) => {
       const {hand, drawn, exchanged} = drawnOf(E, model.data ?? cache.data, s, n.choice, b.s);
       const next = walk(b.s, n.edges[i].next, [...path, i]);
@@ -369,6 +416,7 @@ function summarize(model, r, o, ms, final) {
   const out = summarize1(model, mainR, {...o, criterion: 'max'}, ms, final);
   const b = r.best;
   if (b && !(b.p === mr.best.p && b.d === mr.best.d && b.a === mr.best.a)) out.alt = summarize1(model, r, o, ms, final);
+  else if (b) out.altSame = o.criterion;
   return out;
 }
 function maxFromFrontier(r) {
@@ -379,7 +427,10 @@ function maxFromFrontier(r) {
   return {best: bs, bestRaw: bv, extract: () => r.extract(bv), solver: r.solver};
 }
 
-function summarize1(model, r, o, ms, final) {
+export function summarize1(model, r, o, ms, final) {
+  if (o.maxOnly && r.horizonFree === false && r.kind === 'optimal') {
+    r = {...r, kind: 'restricted', kindLabel: '操作数上限内の最良', optimalityProven: false};
+  }
   const out = {kind: r.kind || (r.status === 'complete' ? 'optimal' : 'incomplete'), kindLabel: r.kindLabel || '', status: r.status, final,
     solver: r.solver || 'Tomahawk', scope: r.scope || '', proven: r.proven || '', reason: r.reason || '',
     best: fmtBest(r.best), pMax: r.pMaxWithinHorizon ?? null, ms, optimalityProven: r.optimalityProven ?? null,
@@ -389,6 +440,7 @@ function summarize1(model, r, o, ms, final) {
     maxScore: r.maxScore && typeof r.maxScore.value === 'number' ? {value: r.maxScore.value, reached: !!r.maxScore.reached, exact: !!r.maxScore.exact, atLeast: !!r.maxScore.atLeast, note: r.maxScore.note || ''} : null,
     stats: {nodes: r.stats?.nodes ?? null, heapMiB: r.stats?.heapUsedMiB ?? null}, criterion: o.criterion, order: o.order, extras: o.extras, objective: r.objective || (o.beyondGoal ? 'beyondGoal' : null),
     trials: (r.trials || []).map(t => `${t.solver}：${({complete: '終了', incomplete: '打ち切り', provisional: '暫定'})[t.status] || t.status}${t.status === 'incomplete' && t.reason ? '・' + (REASON[t.reason] || t.reason) : ''}${t.ms !== undefined ? '（' + (t.ms / 1000).toFixed(1) + '秒）' : ''}`)};
+  if (final && ((r.best && r.best.pNum === 0) || (out.maxScore?.exact && !out.maxScore.reached)) && model?.engine?.describe) out.firstMoves = firstMoves(model);
   if (!r.best || typeof r.extract !== 'function') return out;
   const pol = r.extract();
   if (!pol) return out;
