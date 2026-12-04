@@ -1,6 +1,6 @@
-import {tecnaiModel} from '../talos/tomahawk.mjs?v=1.25.0';
-import {parse, toNum} from '../src/rational.mjs?v=1.25.0';
-import {materialize, replayPolicy} from './lex-policy.mjs?v=1.25.0';
+import {tecnaiModel} from '../talos/tomahawk.mjs?v=1.25.1';
+import {parse, toNum} from '../src/rational.mjs?v=1.25.1';
+import {materialize, replayPolicy} from './lex-policy.mjs?v=1.25.1';
 
 const ALPHA_LABEL = {'19/20': '95%', '99/100': '99%', '1': '100%'};
 

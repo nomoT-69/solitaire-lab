@@ -440,7 +440,7 @@
     <span id="1" class="legacy-anchor" aria-hidden="true"></span><span id="2" class="legacy-anchor" aria-hidden="true"></span>
     <div class="hero">
       <div class="hero-meta">
-        <span class="badge">版 1.25.0</span>
+        <span class="badge">版 1.25.1</span>
         <span>ページ内検索（Ctrl+F）対応・画像はクリックで拡大</span>
       </div>
       <h1>Solitaire Lab 詳細マニュアル</h1>
@@ -487,7 +487,7 @@
         <li>不具合やご意見は、X の <a href="https://x.com/satosi_kubo/status/2119049241457004711" target="_blank" rel="noopener">@satosi_kubo の紹介投稿へのリプライ</a>（必要に応じて DM）でお知らせください。「ヘルプ ▾ → 答えがおかしい？ 報告用の情報をコピー」の文面を添えていただくと検証がスムーズです。匿名のご意見は <a href="https://marshmallow-qa.com/a4q2vyysr5enxfg" target="_blank" rel="noopener">マシュマロ</a> でも受け付けています。</li>
       </ul>
       <div class="callout warn">
-        <strong>計算範囲のご注意</strong>：ソリティアを行う<strong>1ターン内</strong>を対象としています。体力・元気の増減は計算対象外です。全力値は入力値をもとに計算します。ターン開始時に発動する効果は、発動後の数値を初期状態として入力してください。<br>
+        <strong>計算範囲のご注意</strong>：「ソリティア」タブはソリティアを行う<strong>1ターン内</strong>を対象としています。体力・元気の増減は計算対象外です。全力値は入力値をもとに計算します。ターン開始時に発動する効果は、発動後の数値を初期状態として入力してください。<br>
         cm燕などの全力状態への自動移行や、ソリティア以外のターンをまたぐ効果は計算対象外です。
       </div>
     </section>
@@ -734,7 +734,9 @@
             <li><strong>達成率</strong>：目標スコアに届く正確な確率です。</li>
             <li><strong>ドリンク（使う）</strong>：この先で消費するドリンク本数の平均見込みです。</li>
             <li><strong>手数</strong>：この先で使う札・ドリンクの合計回数の平均見込みです。</li>
-            <li><strong>最善（確定）</strong>：すべての手順を調べ終え、これ以上良い手順がないと確定した状態です（時間切れや操作数・状態数の上限で調べ切れなかった場合は「<strong>今のところの最善</strong>」と表示されます。区別と見方は <a href="#s18">「18. 計算が終わらないとき」</a> を参照）。</li>
+            <li><strong>最善（確定）</strong>：すべての手順を調べ終え、これ以上良い手順がないと確定した状態です。</li>
+            <li><strong>今のところの最善</strong>：設定時間や計算予算の上限に達し、途中で打ち切られた状態です（時間内に見つかった中で最も良い手順）。探索状態が保持されており「<strong>続きから計算する</strong>」が表示される場合に限り続きから再開でき、表示されない場合は「<strong>予算を2倍にして計算し直す</strong>」で再計算します。</li>
+            <li><strong>操作数上限内の最良</strong>（または<strong>絞った範囲の最良</strong>）：時間切れではなく、1回の計算でたどる操作数上限（または探索状態数の絞り込み）に達した手順があるため、その範囲内での最良を表示しています。詳しくは <a href="#s18">「18. 計算が終わらないとき・上限に達したとき」</a> を参照してください。</li>
           </ul>
           <h3>ドリンク比較と「届かない原因」の表示</h3>
           <ul>
@@ -834,11 +836,11 @@
       <span id="20" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">18</span>計算が終わらないとき・上限に達したとき</h2>
       <ul>
-        <li><strong>時間切れで未完のとき</strong>：設定時間内にすべての手順を調べ切れなかった場合は「<strong>今のところの最善</strong>」（バッジにカーソルを合わせると「時間内に見つけた一番よい答えです」）が表示されます。「<strong>続きから計算する</strong>」を押すと、それまでの探索結果を引き継いで計算を再開でき、最後まで調べ終わると「<strong>最善（確定）</strong>」に変わります。</li>
-        <li><strong>操作数上限・状態数／メモリ上限に達したとき</strong>：1ターンの操作数上限や探索できる状態数・メモリの上限で調べる範囲を絞った場合も、画面のバッジは同じく「<strong>今のところの最善</strong>」と表示されます（カーソルを合わせると「調べる手や状態を絞った範囲での一番よい答えです」と表示され、時間切れと区別できます）。この場合は探索時間を延ばしても上限自体は変わらないため、「続きから計算する」が表示されない・時間を足しても変わらないことがあります。</li>
-        <li><strong>軽くして再計算する方法</strong>：探索空間が大きい局面や操作数上限に掛かる局面では、数手進めてから「ここから局面を作る」で残り手数を減らして計算し直すか、「詳しい条件」でドリンク上限を設定すると大幅に軽くなります。</li>
+        <li><strong>時間切れ・途中で決定したとき（「今のところの最善」）</strong>：設定時間内にすべての手順を調べ切れなかった状態です（時間内に見つかった中で最も良い手順）。探索状態が保持されており「<strong>続きから計算する</strong>」が表示される場合に限り、それまでの探索結果を引き継いで再開できます。探索状態を保持していない場合は「<strong>予算を2倍にして計算し直す</strong>」が表示され、最初から予算を増やして再計算します。最後まで調べ終わると「<strong>最善（確定）</strong>」に変わります。</li>
+        <li><strong>操作数上限・状態数／メモリ上限に達したとき（「操作数上限内の最良」／「絞った範囲の最良」）</strong>：時間切れではなく、1ターンの操作数上限に達した手順がある場合は「<strong>操作数上限内の最良</strong>」、探索する手や状態を絞った場合は「<strong>絞った範囲の最良</strong>」と表示されます。操作数上限に達した場合は時間や状態の予算を増やしても上限自体は変わらないため、予算倍増ボタンは表示されません（メモリ上限で止まった場合も時間延長では改善しません）。</li>
+        <li><strong>軽くして再計算する方法</strong>：探索空間が大きい局面や操作数上限に掛かる局面では、数手進めてから「<strong>ここから局面を作る</strong>」で残り手数を減らして計算し直すか、「詳しい条件」でドリンク上限を設定すると大幅に軽くなります。</li>
       </ul>
-      <div class="callout">時間切れや計算途中で達成率 0% と表示されていても、届かないと確定したわけではありません。計算を続けることで達成手順が見つかることがあります。</div>
+      <div class="callout">時間切れや計算途中で達成率 0% と表示されていても、届かないと確定したわけではありません。計算を続ける（または数手進めて再計算する）ことで達成手順が見つかることがあります。</div>
     </section>
 
     <div class="part-label">設定・応用・困ったとき</div>
@@ -911,11 +913,12 @@
         Solitaire Lab はファンによる個人制作の非公式ツール（非営利）です。カード・ドリンク等のデータは <a href="https://github.com/gakumas-tools/gakumas-tools" target="_blank" rel="noopener">gakumas-tools</a>（BSD 3-Clause）を利用しています。画像の権利は『学園アイドルマスター』の権利者に帰属します。
       </div>
     </section>
+
   </main>
 </div>
 
 <footer>
-  Solitaire Lab 詳細マニュアル ・ 版 1.25.0
+  Solitaire Lab 詳細マニュアル ・ 版 1.25.1
 </footer>
 
 <dialog class="lightbox" id="lightbox" aria-labelledby="lbCap">
@@ -977,13 +980,18 @@
     if (!raw) return null;
     const el = document.getElementById(raw);
     if (!el) return null;
-    return el.classList.contains('legacy-anchor') ? (el.closest('section.chapter') || el.parentElement) : el;
+    if (el.classList.contains('legacy-anchor')) {
+      const ch = el.closest('section.chapter');
+      return ch ? {el: ch, canonical: ch.id} : {el: el.parentElement, canonical: null};
+    }
+    return {el, canonical: null};
   };
   const scrollToHash = (hash, smooth = false) => {
     syncTopbarHeight();
-    const target = resolveHashTarget(hash);
-    if (!target) return false;
-    target.scrollIntoView({ behavior: smooth && !reduceMotion() ? 'smooth' : 'instant', block: 'start' });
+    const resolved = resolveHashTarget(hash);
+    if (!resolved) return false;
+    if (resolved.canonical) { try { history.replaceState(null, '', '#' + resolved.canonical); } catch {} }
+    resolved.el.scrollIntoView({ behavior: smooth && !reduceMotion() ? 'smooth' : 'instant', block: 'start' });
     return true;
   };
   document.querySelectorAll('.mobile-toc a').forEach(a => {

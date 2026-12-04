@@ -1,13 +1,13 @@
-import {eotOf} from './steps.js?v=1.25.0';
-import {D} from './data.js?v=1.25.0';
-import {S, save, deck, STANCES} from './store.js?v=1.25.0';
-import {h, pic, fmt, toast, qtip} from './ui.js?v=1.25.0';
-import {RUN, startRun, cancelRun, lastBudget, betterThan, resumeRun, canResume, phaseSig, loopProblems} from './run.js?v=1.25.0';
-import {validate, entries, zoneOf, growthAssumed} from './phase.js?v=1.25.0';
-import {STATUS, orderText, critText} from './result.js?v=1.25.0';
-import {turnEnd, canExpand, expandSolve, noDrinkRunning} from './solver.js?v=1.25.0';
-import {buildNextPhase, playPath} from './nextturn.js?v=1.25.0';
-import {copyReport} from './report.js?v=1.25.0';
+import {eotOf} from './steps.js?v=1.25.1';
+import {D} from './data.js?v=1.25.1';
+import {S, save, deck, STANCES} from './store.js?v=1.25.1';
+import {h, pic, fmt, toast, qtip} from './ui.js?v=1.25.1';
+import {RUN, startRun, cancelRun, lastBudget, betterThan, resumeRun, canResume, phaseSig, loopProblems} from './run.js?v=1.25.1';
+import {validate, entries, zoneOf, growthAssumed} from './phase.js?v=1.25.1';
+import {orderText, critText, isHorizonRestricted, statusOf} from './result.js?v=1.25.1';
+import {turnEnd, canExpand, expandSolve, noDrinkRunning} from './solver.js?v=1.25.1';
+import {buildNextPhase, playPath} from './nextturn.js?v=1.25.1';
+import {copyReport} from './report.js?v=1.25.1';
 
 const EXTRA_NAME = {ev: '期待最終点', floor: '最低最終点'};
 const num1 = x => x === null || x === undefined ? '—' : (Math.round(x * 10) / 10).toLocaleString('ja-JP');
@@ -175,7 +175,7 @@ function drinkLine(R) {
   const ndText = !nd ? null : nd.queued ? (RUN.status === 'table' ? 'ドリンクを飲まないときの達成率は、比較表のあとに計算します' : null)
     : nd.pending ? (noDrinkRunning() ? 'ドリンクを飲まないときの達成率を計算しています…' : null) : nd.error ? null
     : nd.pNum == null ? 'ドリンクを飲まないときの達成率は、時間内に出せませんでした'
-    : `ドリンクを飲まないと：達成率 ${nd.pText}` + (nd.kind === 'optimal' ? '' : '（時間内に見つかった中で一番よい手順の値。これより高いことがあります）');
+    : `ドリンクを飲まないと：達成率 ${nd.pText}` + (nd.kind === 'optimal' ? '' : nd.kind === 'restricted' ? '（操作数上限など絞った範囲内での値。これより高いことがあります）' : '（時間内に見つかった中で一番よい手順の値。これより高いことがあります）');
   const wm = b.pNum < 1 && b.dNum > 0 ? drinksWhenMissed(R.tree) : null;
   const wmText = wm && wm.missP > 1e-9 && wm.avg > 0 ? `届かない引き（${pct(wm.missP)}）のときにも、平均 ${num1(wm.avg)} 本飲みます` + (wm.hitAvg != null && wm.hitP > 1e-9 ? `（届く引きでは平均 ${num1(wm.hitAvg)} 本）` : '') + (wm.cut ? '（全手順の表で省略した引きは数えていません）' : '') : null;
   return [h('p.hint.drinkplan', main + (dp.varies || (b.dNum % 1) ? '（いちばん起きやすい引きのとき。引きによって変わります。全手順の表で道筋ごとに見られます）' : '')),
@@ -240,12 +240,14 @@ const kpi = (label, v, unit = '', tip = '') => h('div.kpi', {}, h('div.kl', labe
 function resultView(R, rerender, {checkList} = {}) {
   let kind = R.canceled ? (R.kind === 'optimal' ? 'optimal' : 'provisional') : R.kind;
   if (kind === 'optimal' && R.optimalityProven === false) kind = 'provisional';
-  const [stName, stCls, stDesc] = STATUS[kind] || STATUS.incomplete;
+  const [stName, stCls, stDesc] = statusOf(R, kind);
+  const horizonCut = kind === 'restricted' && isHorizonRestricted(R);
   const b = R.best;
   const box = h('section.panel.ans', {});
   const add = (...xs) => box.append(...xs.flat(Infinity).filter(x => x));
   add(h('div.ansHead', {}, h('span.status', {class: stCls, title: stDesc}, stName + (R.canceled ? '（途中で決定）' : '')),
     h('span.hint', {title: R.criterion === 'max' ? '達成率最大の答え' : `${R.criterion}%で良ければの答え`}, headOrder(R) + secText(R.ms) + 'で計算')));
+  if (horizonCut) add(h('p.warnline', '操作数上限に達した手順があるため、上限内の範囲での最良を表示しています（時間切れではありません）。さらに長い手順にもっと良い答えがあるかもしれません。数手進めて「ここから局面を作る」で計算し直すと確定できることがあります。'));
   { const dkR = deck(); const g = R.phase && dkR && dkR.id === R.deckId ? growthAssumed(dkR, R.phase) : [];
     if (g.length) add(h('p.hint.premise', '前提：' + g.map(x => `${x.name} は自己成長 ${x.n >= x.lim ? 'MAX' : x.n + '回'}（${x.n}/${x.lim}）`).join('・') + ' として計算しました。ゲームで違うなら、局面の札を押して直してから計算し直してください')); }
   if (R.loop) add(loopView(R));
@@ -259,7 +261,9 @@ function resultView(R, rerender, {checkList} = {}) {
     R.imported && ['PC で計算した答え', 'PC の道具（solve-report.mjs）で計算した答えを読み込みました。手順の木の「ほかの引き」の先は、ここから局面を作って計算し直してください'],
     R.keptPrev && ['前の答えを残した', '予算を増やして計算し直しましたが、前の答えより良い答えは見つからなかったので、前の答えを残しました']].filter(Boolean);
   if (tags.length) add(h('div.tags', {}, tags.map(([t, d]) => h('span.tag', {title: d}, t))));
-  if (R.meetsAlpha === false && R.criterion !== 'max') add(h('p.warnline', `この答えは、指定した達成率 ${R.criterion}% に届いていません。時間内に見つかった中で一番よい手順です。「続きから計算する」で届く手順が見つかることがあります。`));
+  if (R.meetsAlpha === false && R.criterion !== 'max') add(h('p.warnline', horizonCut
+    ? `この答えは、指定した達成率 ${R.criterion}% に届いていません。操作数上限内で見つかった中で一番よい手順です。数手進めて「ここから局面を作る」で計算し直すと届く手順が見つかることがあります。`
+    : `この答えは、指定した達成率 ${R.criterion}% に届いていません。時間内に見つかった中で一番よい手順です。「続きから計算する」で届く手順が見つかることがあります。`));
   const ms = R.maxScore;
   if (b && b.pNum === 0 && kind === 'optimal') add(h('p.warnline', '目標点に届く手順がありません（届く最大 0%）。' + (ms?.exact && !ms.reached ? `どう引いても、最大で ${fmt(ms.value)} 点です。` : '')));
   else if (ms?.exact && !ms.reached) add(h('p.hint', `どう打っても、取れる点は最大で ${fmt(ms.value)} 点です（目標点に届かない）。`));
@@ -338,8 +342,12 @@ function resultView(R, rerender, {checkList} = {}) {
     const sec = Math.round((R.budgetSec ?? S.settings.budgetSec) * 2), states = Math.round((R.maxStates ?? S.settings.maxStates) * 2);
     const addSec = Math.max(10, Math.round(S.settings.budgetSec));
     const resumeOk = R.resumable && canResume();
+    const horizonStop = horizonCut && !R.resumable;
     const memStop = !R.resumable && /MEMORY_LIMIT|GROWTH_LIMIT/.test(R.resumeReason || '');
-    if (memStop) { add(h('div.budget', {},
+    if (horizonStop) {
+      if (b && b.pNum === 0) add(h('div.budget', {},
+        h('p.warnline', '操作数上限内では目標点に届く手順が見つかりませんでした', qtip('届かないと決まったわけではありません。数手進めて「ここから局面を作る」で計算し直すと、操作数上限内で届く手順が見つかることがあります'))));
+    } else if (memStop) { add(h('div.budget', {},
       h('p.hint', 'このブラウザでは、これ以上良くできません（メモリの上限）', qtip('今の答えは、ここまでに見つかった一番よい手順です。引いた札が決まったら「ここから局面を作る」で計算し直すと、最善の手が分かることがあります。「詳しい条件」でドリンクの上限を入れると、計算が軽くなります。（' + (R.resumeReason || '') + '）')))); }
     else add(h('div.budget', {},
       b && b.pNum === 0 ? h('p.warnline', 'まだ目標点に届く手順が見つかっていません', qtip('届かないと決まったわけではありません。「続きから計算する」で見つかることがあります'))
@@ -384,14 +392,16 @@ function altView(R, rerender) {
   const A = R.alt, b = A.best;
   const swap = () => {
     const {alt, ...main} = R;
-    const own = ['kind', 'kindLabel', 'status', 'solver', 'scope', 'proven', 'reason', 'best', 'pMax', 'optimalityProven', 'meetsAlpha', 'natural', 'sameEval', 'tree', 'next', 'nextIcon', 'criterion', 'trials', 'stats', 'maxScore', 'notes'];
+    const own = ['kind', 'kindLabel', 'status', 'solver', 'scope', 'proven', 'reason', 'best', 'pMax', 'optimalityProven', 'horizonFree', 'meetsAlpha', 'natural', 'sameEval', 'tree', 'next', 'nextIcon', 'criterion', 'trials', 'stats', 'maxScore', 'notes'];
     const mainOwn = Object.fromEntries(own.map(k => [k, main[k]]));
     S.result = {...main, ...Object.fromEntries(own.map(k => [k, A[k]])), alt: mainOwn};
     S.play = {steps: []}; save(); rerender();
   };
   return h('div.altans', {},
     h('div.altline', {}, h('b', ALT_LABEL(A) + '：'), b ? `達成率 ${b.pText}・ドリンク ${num1(b.dNum)}本・手数 ${num1(b.aNum)}回` : '—', A.next && h('span.altnext', '・次の手 ' + A.next)),
-    A.meetsAlpha === false && A.criterion !== 'max' && h('p.hint', `まだ ${A.criterion}% に届いていません（時間内に見つかった中で一番よい手順）。`),
+    A.meetsAlpha === false && A.criterion !== 'max' && h('p.hint', isHorizonRestricted(A)
+      ? `まだ ${A.criterion}% に届いていません（操作数上限内で見つかった中で一番よい手順）。`
+      : `まだ ${A.criterion}% に届いていません（時間内に見つかった中で一番よい手順）。`),
     h('button', {onclick: swap}, 'こちらでプレイする'));
 }
 
@@ -434,7 +444,7 @@ function details(R, kind, stName, stCls) {
     h('h3', '答えの確かさ'),
     h('table.tbl.narrow', {}, h('tbody',
       h('tr', h('th', '種類'), h('td', h('span.status', {class: stCls}, stName))),
-      R.scope && kind === 'optimal' && h('tr', h('th', '範囲'), h('td', R.scope)),
+      (R.scope || (kind === 'restricted' && R.kindLabel)) && h('tr', h('th', '範囲'), h('td', R.scope || R.kindLabel)),
       R.proven && kind !== 'optimal' && h('tr', h('th', '証明できた範囲'), h('td', R.proven)),
       h('tr', h('th', '解いた部品'), h('td', R.solver)),
       R.solver === 'Hekaton Wasm' && !R.canFollow && h('tr', h('th', '続きの局面'), h('td', '続きの局面は都度 Wasm で計算し直します')),

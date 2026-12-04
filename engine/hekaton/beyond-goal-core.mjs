@@ -1,7 +1,7 @@
-import {tecnaiModel} from '../talos/tomahawk.mjs?v=1.25.0';
-import {evalPolicyExact} from '../src/policy-eval.mjs?v=1.25.0';
-import {ZERO, R, add, mul, parse, str, toNum} from '../src/rational.mjs?v=1.25.0';
-import {materialize} from './lex-policy.mjs?v=1.25.0';
+import {tecnaiModel} from '../talos/tomahawk.mjs?v=1.25.1';
+import {evalPolicyExact} from '../src/policy-eval.mjs?v=1.25.1';
+import {ZERO, R, add, mul, parse, str, toNum} from '../src/rational.mjs?v=1.25.1';
+import {materialize} from './lex-policy.mjs?v=1.25.1';
 
 export function finishBeyondGoal(data, setup, target, result, {maxOps = 24, legacyOrder = false, solver = 'Hekaton Rust', start, tick}) {
   const {best, policyPlan, stats} = result;
@@ -44,6 +44,7 @@ export function finishBeyondGoal(data, setup, target, result, {maxOps = 24, lega
   const {p, pNum, d, dNum, a, aNum, ev, floor} = replay;
   const exact = stats.horizonCut === 0;
   return {status: 'complete', kind: exact ? 'optimal' : 'restricted', optimalityProven: exact,
+    horizonFree: exact,
     kindLabel: exact ? '最適（証明済み）' : '操作数上限内の最良',
     scope: exact ? '上限なしでも最適（操作数の上限で切った状態は0件）' :
       '操作数の上限の範囲での最適（上限で切った状態 ' + stats.horizonCut + ' 件）',

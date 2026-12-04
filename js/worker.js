@@ -1,11 +1,11 @@
-import * as T from '../engine/talos/tomahawk.mjs?v=1.25.0';
-import * as A from '../engine/talos/aegis.mjs?v=1.25.0';
-import * as S from '../engine/talos/settings.mjs?v=1.25.0';
-import * as Q from '../engine/src/rational.mjs?v=1.25.0';
-import * as V from '../engine/src/policy-eval.mjs?v=1.25.0';
-import * as I from '../engine/talos/inspect.mjs?v=1.25.0';
-import {createWasmSession, tryWasmBeyondGoal, tryWasmFrontier, tryWasmLexPolicy, tryWasmNoDrink} from '../engine/hekaton/wasm-bridge.mjs?v=1.25.0';
-import {isFrontierObjective, isMaxOnlyLex} from '../engine/hekaton/spec.mjs?v=1.25.0';
+import * as T from '../engine/talos/tomahawk.mjs?v=1.25.1';
+import * as A from '../engine/talos/aegis.mjs?v=1.25.1';
+import * as S from '../engine/talos/settings.mjs?v=1.25.1';
+import * as Q from '../engine/src/rational.mjs?v=1.25.1';
+import * as V from '../engine/src/policy-eval.mjs?v=1.25.1';
+import * as I from '../engine/talos/inspect.mjs?v=1.25.1';
+import {createWasmSession, tryWasmBeyondGoal, tryWasmFrontier, tryWasmLexPolicy, tryWasmNoDrink} from '../engine/hekaton/wasm-bridge.mjs?v=1.25.1';
+import {isFrontierObjective, isMaxOnlyLex} from '../engine/hekaton/spec.mjs?v=1.25.1';
 
 let wasmMod = null, wasmSess = null;
 function wasmSessionFor(m) {
@@ -154,7 +154,8 @@ self.onmessage = e => {
       }
       const r = native ?? A.solveAegis(T.tecnaiModel(data, {...m.setup, drinks: []}, m.target),
         {criterion: 'max', order: ['p', 'a'], maxMs: triedFast ? left() : m.maxMs, playOnLost: false, ...(trapped ? {caps: CAPS.slice(0, 1)} : {})});
-      post('noDrink', {result: r.best ? {pNum: r.best.pNum, pText: pct(r.best.pNum), kind: r.kind, ...(native ? {solver: r.solver} : {}), ms: Date.now() - t0} : {pNum: null, kind: r.kind || 'incomplete', ms: Date.now() - t0}});
+      const ndKind = r.horizonFree === false && r.kind === 'optimal' ? 'restricted' : (r.kind || 'incomplete');
+      post('noDrink', {result: r.best ? {pNum: r.best.pNum, pText: pct(r.best.pNum), kind: ndKind, ...(native ? {solver: r.solver} : {}), ms: Date.now() - t0} : {pNum: null, kind: ndKind, ms: Date.now() - t0}});
     } catch (err) { post('error', {message: String(err?.message || err)}); }
     return;
   }
@@ -201,8 +202,8 @@ self.onmessage = e => {
     const data = dataFor(m.csv, m.calcSettings);
     post('progress', {stage: '局面を作成中', ms: Date.now() - t0});
     const o = m.opts;
-    const model = T.tecnaiModel(data, m.setup, m.target);
     const base = {order: o.order.split(''), extras: o.extras, maxMs: o.maxMs, maxStates: o.maxStates, maxHeapMiB: o.maxHeapMiB ?? MAX_HEAP_MIB, maxEstMiB: 'maxEstMiB' in o ? o.maxEstMiB : MAX_EST_MIB, caps: o.caps || CAPS};
+    const model = T.tecnaiModel(data, m.setup, m.target);
     if (o.beyondGoal) {
       dropJob(); F = null;
       post('progress', {stage: '計算中（点数を伸ばす）', ms: Date.now() - t0});
@@ -519,12 +520,13 @@ function maxFromFrontier(r) {
 }
 
 export function summarize1(model, r, o, ms, final) {
-  if (r.horizonFree === false && r.kind === 'optimal') {
-    r = {...r, kind: 'restricted', kindLabel: '操作数上限内の最良', optimalityProven: false};
+  if (r.horizonFree === false && (r.kind === 'optimal' || r.kind === 'restricted')) {
+    r = {...r, kind: 'restricted', kindLabel: r.kindLabel || '操作数上限内の最良', scope: r.scope || '操作数上限内の最良', optimalityProven: false};
   }
   const out = {kind: r.kind || (r.status === 'complete' ? 'optimal' : 'incomplete'), kindLabel: r.kindLabel || '', status: r.status, final,
     solver: r.solver || 'Tomahawk', scope: r.scope || '', proven: r.proven || '', reason: r.reason || '',
     best: fmtBest(r.best), pMax: r.pMaxWithinHorizon ?? null, ms, optimalityProven: r.optimalityProven ?? null,
+    horizonFree: r.horizonFree ?? null,
     resumable: !!r.resumable && !!J, resumeReason: r.resumeReason || '', jobInfo: r.job || null,
     meetsAlpha: typeof r.meetsAlpha === 'boolean' ? r.meetsAlpha : null,
     notes: (model.engine?.notes || []).slice(),

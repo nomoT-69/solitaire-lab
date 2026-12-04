@@ -353,7 +353,7 @@
 <main id="main">
   <div class="hero">
     <div class="hero-meta">
-      <span class="badge">版 1.25.0</span>
+      <span class="badge">版 1.25.1</span>
       <span>インストール不要・ブラウザ完結・非公式ファンツール</span>
     </div>
     <h1>Solitaire Lab はじめてガイド</h1>
@@ -387,7 +387,7 @@
       </div>
       <figure>
         <button type="button" class="shot-btn" data-zoom="img/09-answer.webp" data-caption="計算結果の画面：次の一手・達成率・消費ドリンクと手数の見込みが表示されます">
-          <img src="img/09-answer.webp" alt="Solitaire Lab の計算結果画面" width="1280" height="720">
+          <img src="img/09-answer.webp" alt="Solitaire Lab の計算結果画面" width="1800" height="1125">
         </button>
         <figcaption>クリックで画像を拡大できます</figcaption>
       </figure>
@@ -436,7 +436,7 @@
           <li><strong>ドリンクの使いどころ比較</strong>：温存モードでは「何手目に何を飲むか」「飲まない場合の達成率」「95%で良ければの温存案」を並べて比べられます。</li>
           <li><strong>届かないときの原因チェック</strong>：達成率 0% と確定したときは、1手目で取れる点や使えない札の理由を表示して入力ミスを見つけやすくします。</li>
           <li><strong>途中から計算・次のターンへ</strong>：全身全霊などで大きく引いたあとから再計算すると計算が軽くなります。ターン終了時の状態から次ターンの入力も作れます。</li>
-          <li><strong>計算の続き・入力ヒント</strong>：制限時間内に終わらなかった計算は「続きから計算する」で再開でき、各欄の「?」で入力内容を確認できます。</li>
+          <li><strong>計算の続き・入力ヒント</strong>：制限時間内に終わらなかった計算は「続きから計算する」（表示時）や「予算を2倍にして計算し直す」で続けられ、各欄の「?」で入力内容を確認できます。</li>
         </ul>
       </div>
       <figure>
@@ -466,7 +466,7 @@
 </main>
 
 <footer>
-  Solitaire Lab 概要ガイド ・ 版 1.25.0
+  Solitaire Lab 概要ガイド ・ 版 1.25.1
 </footer>
 
 <dialog class="lightbox" id="lightbox" aria-labelledby="lbCap">
@@ -521,6 +521,30 @@
   });
   document.getElementById('lbClose').addEventListener('click', () => dlg.close());
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+
+  const LEGACY_MAP = {2: 'sec-what', 3: 'sec-steps', 4: 'sec-useful', 5: 'sec-notes', 6: 'sec-notes'};
+  const scrollToHash = (hash, instant = true) => {
+    const raw = (hash || '').replace(/^#/, '');
+    if (!raw) return;
+    syncTopbarHeight();
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const behavior = (instant || reduce) ? 'instant' : 'smooth';
+    if (/^\d+$/.test(raw)) {
+      const n = Number(raw);
+      if (n === 1) { scrollTo({top: 0, behavior}); return; }
+      const id = LEGACY_MAP[n];
+      const target = id ? document.getElementById(id) : null;
+      if (target) {
+        try { history.replaceState(null, '', '#' + id); } catch {}
+        target.scrollIntoView({behavior, block: 'start'});
+      }
+      return;
+    }
+    const target = document.getElementById(raw);
+    if (target) target.scrollIntoView({behavior, block: 'start'});
+  };
+  if (location.hash) requestAnimationFrame(() => scrollToHash(location.hash, true));
+  addEventListener('hashchange', () => scrollToHash(location.hash, false));
 </script>
 </body>
 </html>

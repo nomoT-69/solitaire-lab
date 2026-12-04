@@ -1,10 +1,10 @@
-import {tecnaiModel} from '../talos/tomahawk.mjs?v=1.25.0';
-import {parse, toNum} from '../src/rational.mjs?v=1.25.0';
-import {tecnaiSetup} from './engine.mjs?v=1.25.0';
-import {materialize, replayPolicy} from './lex-policy.mjs?v=1.25.0';
-import {finishBeyondGoal} from './beyond-goal-core.mjs?v=1.25.0';
-import {finishFrontier} from './frontier-core.mjs?v=1.25.0';
-import {FRONTIER_CRITERIA, graphSpec, matchesLexObjective, missingCapabilities, REQUIRED_PROTOCOL} from './spec.mjs?v=1.25.0';
+import {tecnaiModel} from '../talos/tomahawk.mjs?v=1.25.1';
+import {parse, toNum} from '../src/rational.mjs?v=1.25.1';
+import {tecnaiSetup} from './engine.mjs?v=1.25.1';
+import {materialize, replayPolicy} from './lex-policy.mjs?v=1.25.1';
+import {finishBeyondGoal} from './beyond-goal-core.mjs?v=1.25.1';
+import {finishFrontier} from './frontier-core.mjs?v=1.25.1';
+import {FRONTIER_CRITERIA, graphSpec, matchesLexObjective, missingCapabilities, REQUIRED_PROTOCOL} from './spec.mjs?v=1.25.1';
 
 export const WASM_MAX_STATES = 1_500_000;
 export const WASM_MAX_FRONTIER = 16_384;
@@ -298,6 +298,7 @@ export function tryWasmLexPolicy(session, data, setup, target, opts = {}) {
         status: 'complete',
         solver: 'Hekaton Wasm',
         kind: horizonFree ? 'optimal' : 'restricted',
+        kindLabel: horizonFree ? '最適（証明済み）' : '操作数上限内の最良',
         optimalityProven: horizonFree,
         horizonFree,
         pMaxWithinHorizon: p,
