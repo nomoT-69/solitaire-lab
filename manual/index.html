@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>詳細マニュアル | Solitaire Lab</title>
-<meta name="description" content="Solitaire Lab の詳細マニュアル。デッキ登録・局面入力・ドリンク温存・点数を伸ばすモード・プレイ案内・手順表・設定まで詳しく解説します。">
+<meta name="description" content="Solitaire Lab の詳細マニュアル。デッキ登録・局面入力・ドリンク温存・点数を伸ばすモード・プレイ案内・手順表・設定・オバドラループ（試作）まで詳しく解説します。">
 <style>
   :root {
     color-scheme: light dark;
@@ -26,6 +26,7 @@
     --leis: #248a5b;
     --shadow: 0 2px 12px rgba(20, 28, 45, .06);
     --radius: 14px;
+    --topbar-h: 64px;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
@@ -62,14 +63,13 @@
     --shadow: 0 2px 16px rgba(0, 0, 0, .35);
   }
   * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; scroll-padding-top: calc(var(--topbar-h, 74px) + 12px); }
+  html { scroll-behavior: smooth; scroll-padding-top: calc(var(--topbar-h, 64px) + 12px); }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
   body {
     margin: 0;
     background: var(--bg);
     color: var(--ink);
     font: 15.5px/1.75 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
-    overflow-wrap: anywhere;
   }
   a { color: var(--acc); text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
   a:hover { color: var(--acc-hover); }
@@ -210,25 +210,18 @@
     letter-spacing: .05em;
     margin: 30px 0 10px 4px;
   }
-  .layout > *, .split > * { min-width: 0; }
-  #main { position: relative; min-width: 0; }
+  main { min-width: 0; }
+  .legacy-anchor {
+    display: block;
+    height: 0;
+  }
   section.chapter {
-    position: relative;
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: var(--radius);
     padding: 24px 26px;
     box-shadow: var(--shadow);
     margin-bottom: 18px;
-  }
-  .legacy-anchor {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 0;
-    height: 0;
-    overflow: hidden;
-    pointer-events: none;
   }
   section.chapter h2 {
     font-size: 20px;
@@ -274,7 +267,7 @@
   }
   .shot-btn img { display: block; width: 100%; height: auto; }
   figcaption { font-size: 12.5px; color: var(--sub); margin-top: 6px; text-align: center; }
-  .table-wrap { overflow-x: auto; margin: 6px 0 10px; }
+  .table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 6px 0 10px; }
   table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
   th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
   th { color: var(--sub); font-weight: 700; white-space: nowrap; background: var(--panel-alt); }
@@ -299,7 +292,9 @@
     border-radius: 5px;
     background: var(--panel-alt);
     border: 1px solid var(--line);
+    overflow-wrap: anywhere;
   }
+  section.chapter a { overflow-wrap: anywhere; }
   .callout {
     border-radius: 10px;
     padding: 11px 15px;
@@ -356,21 +351,21 @@
     .mobile-toc { display: block; }
   }
   @media (max-width: 720px) {
-    html { scroll-padding-top: calc(var(--topbar-h, 128px) + 12px); }
+    :root { --topbar-h: 118px; }
+    .topbar-inner { padding: 8px 14px; gap: 8px; }
+    .top-nav { gap: 6px; }
+    .top-nav a, .theme-btn { padding: 5px 11px; font-size: 13px; min-height: 34px; }
+    .layout { padding: 18px 14px 48px; }
     .split { grid-template-columns: minmax(0, 1fr); }
     section.chapter { padding: 20px 16px; }
     .hero { padding: 24px 18px; }
   }
-  @media (max-width: 520px) {
-    html { scroll-padding-top: calc(var(--topbar-h, 156px) + 12px); }
-    .topbar-inner { padding: 8px 12px; gap: 8px; }
+  @media (max-width: 420px) {
+    :root { --topbar-h: 156px; }
     .brand { font-size: 16px; gap: 6px; }
-    .top-nav { gap: 6px; }
-    .top-nav a, .theme-btn { min-height: 34px; padding: 5px 10px; font-size: 13px; }
-    .layout { padding: 16px 12px 48px; gap: 18px; }
-    .hero { padding: 20px 14px; }
-    section.chapter { padding: 16px 14px; }
-    th { white-space: normal; }
+    .layout { padding: 14px 10px 44px; }
+    section.chapter { padding: 16px 12px; }
+    .hero { padding: 18px 14px; }
   }
   @media print {
     .topbar, .sidebar, .mobile-toc, dialog { display: none !important; }
@@ -437,7 +432,6 @@
   </aside>
 
   <main id="main">
-    <span id="1" class="legacy-anchor" aria-hidden="true"></span><span id="2" class="legacy-anchor" aria-hidden="true"></span>
     <div class="hero">
       <div class="hero-meta">
         <span class="badge">版 1.25.0</span>
@@ -476,8 +470,8 @@
 
     <div class="part-label">はじめに</div>
 
+    <span id="3" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s1">
-      <span id="3" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">1</span>このツールについて</h2>
       <ul>
         <li>ゲーム画面と同じように手札・山札・指針・ドリンクなどを入力すると、<strong>次に使うべき札（またはドリンク）</strong>を計算して案内します。</li>
@@ -487,13 +481,13 @@
         <li>不具合やご意見は、X の <a href="https://x.com/satosi_kubo/status/2119049241457004711" target="_blank" rel="noopener">@satosi_kubo の紹介投稿へのリプライ</a>（必要に応じて DM）でお知らせください。「ヘルプ ▾ → 答えがおかしい？ 報告用の情報をコピー」の文面を添えていただくと検証がスムーズです。匿名のご意見は <a href="https://marshmallow-qa.com/a4q2vyysr5enxfg" target="_blank" rel="noopener">マシュマロ</a> でも受け付けています。</li>
       </ul>
       <div class="callout warn">
-        <strong>計算範囲のご注意</strong>：ソリティアを行う<strong>1ターン内</strong>を対象としています。体力・元気の増減は計算対象外です。全力値は入力値をもとに計算します。ターン開始時に発動する効果は、発動後の数値を初期状態として入力してください。<br>
+        <strong>計算範囲のご注意</strong>：「ソリティア」タブはソリティアを行う<strong>1ターン内</strong>を対象としています。体力・元気の増減は計算対象外です。全力値は入力値をもとに計算します。ターン開始時に発動する効果は、発動後の数値を初期状態として入力してください。<br>
         cm燕などの全力状態への自動移行や、ソリティア以外のターンをまたぐ効果は計算対象外です。
       </div>
     </section>
 
+    <span id="4" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s2">
-      <span id="4" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">2</span>開き方とアップデート</h2>
       <ol>
         <li>ブラウザ（PC の Chrome・Edge 推奨）で <a href="https://nomot-69.github.io/solitaire-lab/">https://nomot-69.github.io/solitaire-lab/</a> を開きます。インストールは不要です。</li>
@@ -504,8 +498,8 @@
       </div>
     </section>
 
+    <span id="5" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s3">
-      <span id="5" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">3</span>画面の構成</h2>
       <div class="stack">
         <p>画面上部のメニューからタブを切り替えます。ふだん使うのは「<strong>ソリティア</strong>」と「<strong>デッキ</strong>」の2つです。ソリティア画面では、<strong>左側に局面の入力</strong>、<strong>右側に計算結果とプレイ案内</strong>が表示されます。</p>
@@ -520,8 +514,8 @@
 
     <div class="part-label">準備と入力</div>
 
+    <span id="6" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s4">
-      <span id="6" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">4</span>デッキを登録する</h2>
       <div class="split">
         <div>
@@ -542,8 +536,8 @@
       </div>
     </section>
 
+    <span id="7" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s5">
-      <span id="7" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">5</span>札の強化・カスタマイズ・HIF</h2>
       <div class="split">
         <div>
@@ -565,8 +559,8 @@
       </div>
     </section>
 
+    <span id="8" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s6">
-      <span id="8" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">6</span>試験の数値を入力する</h2>
       <div class="stack">
         <div class="table-wrap">
@@ -593,8 +587,8 @@
       </div>
     </section>
 
+    <span id="9" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s7">
-      <span id="9" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">7</span>札を領域へ振り分ける</h2>
       <div class="split">
         <div>
@@ -621,8 +615,8 @@
       </div>
     </section>
 
+    <span id="10" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s8">
-      <span id="10" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">8</span>全力値・継続効果・Pアイテム</h2>
       <div class="split">
         <div>
@@ -641,8 +635,8 @@
       </div>
     </section>
 
+    <span id="11" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s9">
-      <span id="11" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">9</span>詳しい条件を入力する</h2>
       <div class="split">
         <div>
@@ -664,8 +658,8 @@
 
     <div class="part-label">最適化モード</div>
 
+    <span id="12" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s10">
-      <span id="12" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">10</span>ドリンクを温存する（HIF 1回目の試験）</h2>
       <div class="stack">
         <ul>
@@ -681,8 +675,8 @@
       </div>
     </section>
 
+    <span id="13" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s11">
-      <span id="13" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">11</span>点数を伸ばす（HIF 2回目向け）</h2>
       <div class="split">
         <div>
@@ -703,8 +697,8 @@
 
     <div class="part-label">計算とプレイ案内</div>
 
+    <span id="14" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s12">
-      <span id="14" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">12</span>計算を実行する</h2>
       <div class="split">
         <div>
@@ -724,8 +718,8 @@
       </div>
     </section>
 
+    <span id="15" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s13">
-      <span id="15" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">13</span>結果の読み方</h2>
       <div class="split">
         <div>
@@ -734,7 +728,9 @@
             <li><strong>達成率</strong>：目標スコアに届く正確な確率です。</li>
             <li><strong>ドリンク（使う）</strong>：この先で消費するドリンク本数の平均見込みです。</li>
             <li><strong>手数</strong>：この先で使う札・ドリンクの合計回数の平均見込みです。</li>
-            <li><strong>最善（確定）</strong>：すべての手順を調べ終え、これ以上良い手順がないと確定した状態です（時間切れや操作数・状態数の上限で調べ切れなかった場合は「<strong>今のところの最善</strong>」と表示されます。区別と見方は <a href="#s18">「18. 計算が終わらないとき」</a> を参照）。</li>
+            <li><strong>最善（確定）</strong>：すべての手順を調べ終え、これ以上良い手順がないと確定した状態です。</li>
+            <li><strong>今のところの最善</strong>：設定時間や計算予算の上限に達し、途中で打ち切られた状態です（時間内に見つかった中で最も良い手順）。「続きから計算する」で計算を再開できます。</li>
+            <li><strong>操作数上限内の最良</strong>（または<strong>絞った範囲の最良</strong>）：時間切れではなく、1回の計算でたどる操作数の上限（または探索状態数の絞り込み）に達した手順があるため、その範囲内での最良を表示しています。範囲外にもっと良い手順があるかもしれません。</li>
           </ul>
           <h3>ドリンク比較と「届かない原因」の表示</h3>
           <ul>
@@ -751,8 +747,8 @@
       </div>
     </section>
 
+    <span id="16" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s14">
-      <span id="16" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">14</span>結果を詳しく見る</h2>
       <div class="split">
         <div>
@@ -772,8 +768,8 @@
       </div>
     </section>
 
+    <span id="17" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s15">
-      <span id="17" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">15</span>ゲームを進めながら使う</h2>
       <div class="split">
         <div>
@@ -793,8 +789,8 @@
       </div>
     </section>
 
+    <span id="18" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s16">
-      <span id="18" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">16</span>全手順の一覧表・CSV</h2>
       <div class="stack">
         <p>「<strong>全手順の表（くわしく見たい人向け）</strong>」を押すと、手順の全体像を表形式で確認できます。</p>
@@ -811,8 +807,8 @@
       </div>
     </section>
 
+    <span id="19" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s17">
-      <span id="19" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">17</span>途中から・次のターンから計算する</h2>
       <div class="split">
         <div>
@@ -830,21 +826,21 @@
       </div>
     </section>
 
+    <span id="20" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s18">
-      <span id="20" class="legacy-anchor" aria-hidden="true"></span>
-      <h2><span class="ch-no">18</span>計算が終わらないとき・上限に達したとき</h2>
+      <h2><span class="ch-no">18</span>計算が終わらないとき</h2>
       <ul>
-        <li><strong>時間切れで未完のとき</strong>：設定時間内にすべての手順を調べ切れなかった場合は「<strong>今のところの最善</strong>」（バッジにカーソルを合わせると「時間内に見つけた一番よい答えです」）が表示されます。「<strong>続きから計算する</strong>」を押すと、それまでの探索結果を引き継いで計算を再開でき、最後まで調べ終わると「<strong>最善（確定）</strong>」に変わります。</li>
-        <li><strong>操作数上限・状態数／メモリ上限に達したとき</strong>：1ターンの操作数上限や探索できる状態数・メモリの上限で調べる範囲を絞った場合も、画面のバッジは同じく「<strong>今のところの最善</strong>」と表示されます（カーソルを合わせると「調べる手や状態を絞った範囲での一番よい答えです」と表示され、時間切れと区別できます）。この場合は探索時間を延ばしても上限自体は変わらないため、「続きから計算する」が表示されない・時間を足しても変わらないことがあります。</li>
-        <li><strong>軽くして再計算する方法</strong>：探索空間が大きい局面や操作数上限に掛かる局面では、数手進めてから「ここから局面を作る」で残り手数を減らして計算し直すか、「詳しい条件」でドリンク上限を設定すると大幅に軽くなります。</li>
+        <li><strong>時間切れ・途中で決定したとき（「今のところの最善」）</strong>：設定時間内にすべての手順を調べ切れなかった状態です（時間内に見つかった中で最も良い手順）。「<strong>続きから計算する</strong>」を押すと、それまでの探索結果を引き継いで計算を再開でき、最後まで調べ終わると「<strong>最善（確定）</strong>」に変わります。</li>
+        <li><strong>操作数上限に達したとき（「操作数上限内の最良」）</strong>：時間切れではなく、1回の計算でたどる操作数の上限に達した手順があるため、上限内の範囲での最良を表示しています。さらに長い手順にもっと良い答えがあるかもしれません。時間や状態の予算を増やしても操作数上限は変わらないため、数手進めて「<strong>ここから局面を作る</strong>」で計算し直すと確定できることがあります。</li>
+        <li>探索空間が大きい局面では、「ここから局面を作る」で数手進めた後から計算し直すか、「詳しい条件」でドリンク上限を設定すると大幅に軽くなります。</li>
       </ul>
-      <div class="callout">時間切れや計算途中で達成率 0% と表示されていても、届かないと確定したわけではありません。計算を続けることで達成手順が見つかることがあります。</div>
+      <div class="callout">計算途中で達成率 0% と表示されていても、届かないと確定したわけではありません。計算を続ける（または数手進めて再計算する）ことで達成手順が見つかることがあります。</div>
     </section>
 
     <div class="part-label">設定・応用・困ったとき</div>
 
+    <span id="21" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s19">
-      <span id="21" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">19</span>設定とデータ引き継ぎ</h2>
       <div class="split">
         <div>
@@ -865,8 +861,8 @@
       </div>
     </section>
 
+    <span id="22" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s20">
-      <span id="22" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">20</span>札の効果を追加・修正する</h2>
       <div class="split">
         <div>
@@ -888,8 +884,8 @@
       </div>
     </section>
 
+    <span id="23" class="legacy-anchor" aria-hidden="true"></span>
     <section class="chapter" id="s21">
-      <span id="23" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">21</span>困ったときは（FAQ）</h2>
       <div class="table-wrap">
         <table>
@@ -911,6 +907,7 @@
         Solitaire Lab はファンによる個人制作の非公式ツール（非営利）です。カード・ドリンク等のデータは <a href="https://github.com/gakumas-tools/gakumas-tools" target="_blank" rel="noopener">gakumas-tools</a>（BSD 3-Clause）を利用しています。画像の権利は『学園アイドルマスター』の権利者に帰属します。
       </div>
     </section>
+
   </main>
 </div>
 
@@ -928,20 +925,11 @@
 
 <script>
   const root = document.documentElement;
-  const topbar = document.querySelector('.topbar');
-  const syncTopbarHeight = () => {
-    if (!topbar) return;
-    root.style.setProperty('--topbar-h', Math.ceil(topbar.getBoundingClientRect().height) + 'px');
-  };
-  syncTopbarHeight();
-  addEventListener('resize', syncTopbarHeight, { passive: true });
-  if (topbar && typeof ResizeObserver === 'function') new ResizeObserver(syncTopbarHeight).observe(topbar);
-
-  const THEME_KEY = 'sol-manual-theme';
-  const readTheme = () => { try { return localStorage.getItem(THEME_KEY); } catch { return null; } };
-  const writeTheme = mode => { try { localStorage.setItem(THEME_KEY, mode); } catch {} };
   const themeBtn = document.getElementById('themeBtn');
   const mediaDark = matchMedia('(prefers-color-scheme: dark)');
+  const THEME_KEY = 'sol-manual-theme';
+  const readTheme = () => { try { return localStorage.getItem(THEME_KEY); } catch { return null; } };
+  const writeTheme = v => { try { localStorage.setItem(THEME_KEY, v); } catch {} };
   const applyTheme = mode => {
     if (mode === 'dark' || mode === 'light') root.dataset.theme = mode;
     else delete root.dataset.theme;
@@ -953,9 +941,59 @@
   themeBtn.addEventListener('click', () => {
     const isDark = themeBtn.getAttribute('aria-pressed') === 'true';
     const next = isDark ? 'light' : 'dark';
-    writeTheme(next);
     applyTheme(next);
+    writeTheme(next);
   });
+
+  const topbar = document.querySelector('.topbar');
+  const syncTopbarHeight = () => {
+    if (topbar) root.style.setProperty('--topbar-h', `${Math.ceil(topbar.getBoundingClientRect().height)}px`);
+  };
+  syncTopbarHeight();
+  if (topbar && 'ResizeObserver' in window) new ResizeObserver(syncTopbarHeight).observe(topbar);
+  addEventListener('resize', syncTopbarHeight);
+
+  const scrollToTarget = (el, instant = false) => {
+    if (!el) return;
+    syncTopbarHeight();
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({behavior: (instant || reduce) ? 'auto' : 'smooth', block: 'start'});
+  };
+
+  const resolveHash = (instant = false) => {
+    const raw = location.hash;
+    if (!raw || raw.length < 2) return;
+    const m = /^#(\d+)$/.exec(raw);
+    if (m) {
+      const n = Number(m[1]);
+      if (n === 1) { scrollTo({top: 0, behavior: instant ? 'auto' : 'smooth'}); return; }
+      if (n === 2) {
+        const mtoc = document.querySelector('.mobile-toc');
+        if (mtoc && getComputedStyle(mtoc).display !== 'none') {
+          mtoc.open = true;
+          requestAnimationFrame(() => scrollToTarget(mtoc, instant));
+        } else {
+          scrollTo({top: 0, behavior: instant ? 'auto' : 'smooth'});
+        }
+        return;
+      }
+      if (n >= 3 && n <= 24) {
+        const id = 's' + (n - 2);
+        const target = document.getElementById(id);
+        if (target) {
+          try { history.replaceState(null, '', '#' + id); } catch {}
+          requestAnimationFrame(() => scrollToTarget(target, instant));
+        }
+      }
+      return;
+    }
+    if (instant) {
+      const target = document.getElementById(raw.slice(1));
+      if (target) requestAnimationFrame(() => scrollToTarget(target, true));
+    }
+  };
+  resolveHash(true);
+  addEventListener('hashchange', () => resolveHash(false));
 
   const dlg = document.getElementById('lightbox');
   const lbImg = document.getElementById('lbImg');
@@ -970,35 +1008,19 @@
   });
   document.getElementById('lbClose').addEventListener('click', () => dlg.close());
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
-
-  const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const resolveHashTarget = hash => {
-    const raw = (hash || '').replace(/^#/, '');
-    if (!raw) return null;
-    const el = document.getElementById(raw);
-    if (!el) return null;
-    return el.classList.contains('legacy-anchor') ? (el.closest('section.chapter') || el.parentElement) : el;
-  };
-  const scrollToHash = (hash, smooth = false) => {
-    syncTopbarHeight();
-    const target = resolveHashTarget(hash);
-    if (!target) return false;
-    target.scrollIntoView({ behavior: smooth && !reduceMotion() ? 'smooth' : 'instant', block: 'start' });
-    return true;
-  };
   document.querySelectorAll('.mobile-toc a').forEach(a => {
     a.addEventListener('click', e => {
+      const href = a.getAttribute('href');
+      if (!href || !href.startsWith('#')) return;
+      const target = document.getElementById(href.slice(1));
       const det = a.closest('details');
-      const hash = a.getAttribute('href');
-      if (!det || !hash || !hash.startsWith('#')) return;
+      if (det) det.open = false;
+      if (!target) return;
       e.preventDefault();
-      det.open = false;
-      try { history.pushState(null, '', hash); } catch {}
-      scrollToHash(hash, true);
+      try { if (location.hash !== href) history.pushState(null, '', href); } catch {}
+      requestAnimationFrame(() => scrollToTarget(target));
     });
   });
-  if (location.hash) requestAnimationFrame(() => scrollToHash(location.hash, false));
-  addEventListener('hashchange', () => scrollToHash(location.hash, false));
 </script>
 </body>
 </html>

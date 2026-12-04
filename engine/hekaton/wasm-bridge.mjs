@@ -298,6 +298,7 @@ export function tryWasmLexPolicy(session, data, setup, target, opts = {}) {
         status: 'complete',
         solver: 'Hekaton Wasm',
         kind: horizonFree ? 'optimal' : 'restricted',
+        kindLabel: horizonFree ? '最適（証明済み）' : '操作数上限内の最良',
         optimalityProven: horizonFree,
         horizonFree,
         pMaxWithinHorizon: p,

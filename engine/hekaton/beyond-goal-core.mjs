@@ -44,6 +44,7 @@ export function finishBeyondGoal(data, setup, target, result, {maxOps = 24, lega
   const {p, pNum, d, dNum, a, aNum, ev, floor} = replay;
   const exact = stats.horizonCut === 0;
   return {status: 'complete', kind: exact ? 'optimal' : 'restricted', optimalityProven: exact,
+    horizonFree: exact,
     kindLabel: exact ? '最適（証明済み）' : '操作数上限内の最良',
     scope: exact ? '上限なしでも最適（操作数の上限で切った状態は0件）' :
       '操作数の上限の範囲での最適（上限で切った状態 ' + stats.horizonCut + ' 件）',
