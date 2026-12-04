@@ -1,5 +1,5 @@
-import {D, has, imgUrl} from './data.js?v=1.24.0';
-import {S} from './store.js?v=1.24.0';
+import {D, has, imgUrl} from './data.js?v=1.25.0';
+import {S} from './store.js?v=1.25.0';
 
 export function h(tag, attrs = {}, ...kids) {
   if (attrs === null || typeof attrs !== 'object' || attrs instanceof Node || Array.isArray(attrs)) { kids.unshift(attrs); attrs = {}; }

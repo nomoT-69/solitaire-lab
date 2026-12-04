@@ -1,5 +1,5 @@
-import {createEngine} from '../talos/tecnai.mjs?v=1.24.0';
-import {createHekaton, tecnaiSetup, W} from './engine.mjs?v=1.24.0';
+import {createEngine} from '../talos/tecnai.mjs?v=1.25.0';
+import {createHekaton, tecnaiSetup, W} from './engine.mjs?v=1.25.0';
 
 export const REQUIRED_PROTOCOL = 2;
 export const LEX_ORDERS = ['pda', 'dpa', 'dap', 'pa', 'pad'];

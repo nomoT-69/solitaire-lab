@@ -3,366 +3,1002 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Solitaire Lab 詳細マニュアル</title>
+<title>詳細マニュアル | Solitaire Lab</title>
+<meta name="description" content="Solitaire Lab の詳細マニュアル。デッキ登録・局面入力・ドリンク温存・点数を伸ばすモード・プレイ案内・手順表・設定まで詳しく解説します。">
 <style>
-  :root { --bg: #e9ebf0; --panel: #fff; --ink: #1b1f2a; --sub: #4c5466; --line: #dfe2ea; --acc: #d6336c; --acc2: #fde8ef;
-    --str: #e5484d; --pres: #3b7ddd; --leis: #2f9e6b; --ok: #18794e; --okbg: #e1f5ea; --warn: #9a5b00; --warnbg: #fff2d4; }
-  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #101217; --panel: #1e212a; --ink: #eceef3; --sub: #b4bac8; --line: #323644; --acc: #ff6b9a; --acc2: #44203a; --okbg: #163a28; --warnbg: #3d300f; } }
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f6fa;
+    --panel: #ffffff;
+    --panel-alt: #f8f9fc;
+    --ink: #1a1f2c;
+    --sub: #525b70;
+    --line: #dfe4ee;
+    --acc: #c92a63;
+    --acc-hover: #ad2154;
+    --acc-soft: #fdebf2;
+    --ok: #166f47;
+    --ok-soft: #e5f6ed;
+    --warn: #8a4f00;
+    --warn-soft: #fff4dc;
+    --str: #d93f44;
+    --pres: #2f6fd1;
+    --leis: #248a5b;
+    --shadow: 0 2px 12px rgba(20, 28, 45, .06);
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #10131a;
+      --panel: #191d27;
+      --panel-alt: #212634;
+      --ink: #eef1f7;
+      --sub: #adb5c7;
+      --line: #2e3445;
+      --acc: #ff6b9d;
+      --acc-hover: #ff85ae;
+      --acc-soft: #3a1f31;
+      --ok: #5dd89d;
+      --ok-soft: #153326;
+      --warn: #f4c15d;
+      --warn-soft: #362a10;
+      --shadow: 0 2px 16px rgba(0, 0, 0, .35);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #10131a;
+    --panel: #191d27;
+    --panel-alt: #212634;
+    --ink: #eef1f7;
+    --sub: #adb5c7;
+    --line: #2e3445;
+    --acc: #ff6b9d;
+    --acc-hover: #ff85ae;
+    --acc-soft: #3a1f31;
+    --ok: #5dd89d;
+    --ok-soft: #153326;
+    --warn: #f4c15d;
+    --warn-soft: #362a10;
+    --shadow: 0 2px 16px rgba(0, 0, 0, .35);
+  }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 16px/1.6 system-ui, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif; }
-  .deck { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
-  .slide { display: none; width: 1280px; height: 720px; background: var(--panel); border-radius: 14px; box-shadow: 0 6px 30px rgba(0,0,0,.15);
-    padding: 44px 56px 40px; position: relative; overflow: hidden; transform-origin: center center; flex-direction: column; }
-  .slide.on { display: flex; }
-  .slide h1 { font-size: 46px; margin: 0 0 8px; letter-spacing: .02em; }
-  .slide h2 { font-size: 30px; margin: 0 0 18px; padding-bottom: 10px; border-bottom: 3px solid var(--acc); display: flex; align-items: baseline; gap: 14px; }
-  .slide h2 .no { font-size: 16px; color: var(--acc); font-weight: 800; }
-  .body { flex: 1; display: flex; gap: 32px; min-height: 0; }
-  .txt { flex: 0 0 420px; font-size: 18px; }
-  .txt.wide { flex: 1; }
-  .txt ol, .txt ul { margin: 0; padding-left: 1.3em; } .txt li { margin: 6px 0; }
-  .txt b { color: var(--acc); } .txt > :last-child, .txt li:last-child { margin-bottom: 0; }
-  .pic { flex: 1; min-width: 0; display: flex; align-items: flex-start; justify-content: center; }
-  .pic img { max-width: 100%; max-height: 550px; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.08); object-fit: contain; }
-  .col { flex-direction: column; } .col .pic { min-height: 0; } .col .pic img { max-height: 100%; }
-  .tip { background: var(--acc2); border-radius: 8px; padding: 8px 12px; margin-top: 12px; font-size: 15px; }
-  .warn { background: var(--warnbg); color: var(--warn); border-radius: 8px; padding: 8px 12px; margin-top: 12px; font-size: 15px; }
-  kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 6px; font-size: 14px; background: var(--bg); }
-  table { border-collapse: collapse; font-size: 16px; width: 100%; } td, th { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; } th { color: var(--sub); white-space: nowrap; }
-  .chip { display: inline-block; border-radius: 6px; padding: 0 8px; color: #fff; font-weight: 700; font-size: 14px; }
-  .s1 { background: var(--str); } .s2 { background: var(--pres); } .s3 { background: var(--leis); }
-  .cover { justify-content: center; background: linear-gradient(135deg, var(--panel) 55%, var(--acc2)); }
-  .cover .sub { font-size: 22px; color: var(--sub); }
-  .cover .ver { margin-top: 40px; color: var(--sub); }
-  .toc { columns: 2; font-size: 18px; } .toc a { color: var(--ink); text-decoration: none; } .toc a:hover { color: var(--acc); }
-  .foot { position: absolute; bottom: 14px; right: 24px; font-size: 13px; color: var(--sub); }
-  .nav { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; background: var(--panel); border-radius: 22px; padding: 4px 8px; box-shadow: 0 2px 10px rgba(0,0,0,.15); z-index: 5; }
-  .nav button { border: none; background: none; font: inherit; color: var(--ink); padding: 4px 12px; border-radius: 16px; cursor: pointer; }
-  .nav button:hover { background: var(--acc2); }
-  #count { font-variant-numeric: tabular-nums; min-width: 4.5em; text-align: center; }
-  @media print { .nav { display: none; } .deck { position: static; display: block; } .slide { display: flex !important; transform: none !important; box-shadow: none; page-break-after: always; margin: 0 auto; }
-    @page { size: 1280px 720px; margin: 0; } html, body { background: #fff; } }
+  html { scroll-behavior: smooth; scroll-padding-top: calc(var(--topbar-h, 74px) + 12px); }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15.5px/1.75 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+    overflow-wrap: anywhere;
+  }
+  a { color: var(--acc); text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+  a:hover { color: var(--acc-hover); }
+  :where(a, button, summary, [tabindex]):focus-visible {
+    outline: 3px solid var(--acc);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  .skip-link {
+    position: absolute;
+    left: -9999px;
+    top: 8px;
+    background: var(--acc);
+    color: #fff;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-weight: 700;
+    text-decoration: none;
+    z-index: 100;
+  }
+  .skip-link:focus { left: 12px; }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: color-mix(in srgb, var(--panel) 92%, transparent);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  .topbar-inner {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 10px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-weight: 800;
+    font-size: 18px;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .badge {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--acc-soft);
+    color: var(--acc);
+  }
+  .top-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .top-nav a, .theme-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 6px 13px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--ink);
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .top-nav a:hover, .theme-btn:hover { border-color: var(--acc); color: var(--acc); }
+  .top-nav a.current { background: var(--acc-soft); border-color: transparent; color: var(--acc); }
+  .top-nav a.primary { background: var(--acc); border-color: var(--acc); color: #fff; }
+  .top-nav a.primary:hover { background: var(--acc-hover); border-color: var(--acc-hover); color: #fff; }
+  .layout {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 24px 20px 64px;
+    display: grid;
+    grid-template-columns: 270px minmax(0, 1fr);
+    gap: 28px;
+    align-items: start;
+  }
+  .sidebar {
+    position: sticky;
+    top: 72px;
+    max-height: calc(100vh - 90px);
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px 16px 20px;
+    box-shadow: var(--shadow);
+  }
+  .toc-title { font-size: 13px; font-weight: 800; color: var(--sub); letter-spacing: .04em; margin: 0 0 10px; }
+  .toc-group { margin: 12px 0 6px; font-size: 12px; font-weight: 800; color: var(--acc); letter-spacing: .03em; }
+  .toc-list { list-style: none; margin: 0; padding: 0; }
+  .toc-list li { margin: 2px 0; }
+  .toc-list a {
+    display: block;
+    padding: 4px 8px;
+    border-radius: 7px;
+    font-size: 13.5px;
+    color: var(--ink);
+    text-decoration: none;
+    line-height: 1.45;
+  }
+  .toc-list a:hover { background: var(--acc-soft); color: var(--acc); }
+  .mobile-toc {
+    display: none;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 12px 16px;
+    margin-bottom: 20px;
+    box-shadow: var(--shadow);
+  }
+  .mobile-toc summary { font-weight: 700; cursor: pointer; padding: 4px 0; }
+  .hero {
+    background: linear-gradient(135deg, var(--panel) 58%, var(--acc-soft));
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 32px 30px;
+    box-shadow: var(--shadow);
+    margin-bottom: 24px;
+  }
+  .hero-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; font-size: 13.5px; color: var(--sub); }
+  .hero h1 { font-size: clamp(24px, 3.2vw, 34px); line-height: 1.3; margin: 0 0 10px; }
+  .hero p { margin: 0; color: var(--sub); font-size: 15.5px; }
+  .part-label {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--acc);
+    letter-spacing: .05em;
+    margin: 30px 0 10px 4px;
+  }
+  .layout > *, .split > * { min-width: 0; }
+  #main { position: relative; min-width: 0; }
+  section.chapter {
+    position: relative;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 24px 26px;
+    box-shadow: var(--shadow);
+    margin-bottom: 18px;
+  }
+  .legacy-anchor {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  section.chapter h2 {
+    font-size: 20px;
+    margin: 0 0 14px;
+    padding-bottom: 9px;
+    border-bottom: 2px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  section.chapter h3 { font-size: 16px; margin: 16px 0 8px; color: var(--ink); }
+  .ch-no {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    height: 26px;
+    padding: 0 7px;
+    border-radius: 7px;
+    background: var(--acc-soft);
+    color: var(--acc);
+    font-size: 13px;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+  .split { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+  .stack { display: flex; flex-direction: column; gap: 16px; }
+  p { margin: 0 0 10px; }
+  p:last-child { margin-bottom: 0; }
+  ul, ol { margin: 0 0 10px; padding-left: 1.35em; }
+  ul:last-child, ol:last-child { margin-bottom: 0; }
+  li { margin: 5px 0; }
+  figure { margin: 0; }
+  .shot-btn {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--panel-alt);
+    cursor: zoom-in;
+  }
+  .shot-btn img { display: block; width: 100%; height: auto; }
+  figcaption { font-size: 12.5px; color: var(--sub); margin-top: 6px; text-align: center; }
+  .table-wrap { overflow-x: auto; margin: 6px 0 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { color: var(--sub); font-weight: 700; white-space: nowrap; background: var(--panel-alt); }
+  .chip { display: inline-block; border-radius: 6px; padding: 1px 8px; color: #fff; font-weight: 700; font-size: 13px; line-height: 1.5; }
+  .s-str { background: var(--str); }
+  .s-pres { background: var(--pres); }
+  .s-leis { background: var(--leis); }
+  kbd {
+    display: inline-block;
+    border: 1px solid var(--line);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    padding: 0 6px;
+    font-size: 13px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    background: var(--panel-alt);
+  }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 13.5px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: var(--panel-alt);
+    border: 1px solid var(--line);
+  }
+  .callout {
+    border-radius: 10px;
+    padding: 11px 15px;
+    margin-top: 12px;
+    font-size: 14px;
+    border-left: 4px solid var(--acc);
+    background: var(--acc-soft);
+  }
+  .callout.ok { border-left-color: var(--ok); background: var(--ok-soft); }
+  .callout.warn { border-left-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+  footer {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 0 20px 44px;
+    text-align: center;
+    font-size: 13.5px;
+    color: var(--sub);
+  }
+  dialog.lightbox {
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--panel);
+    color: var(--ink);
+    max-width: min(94vw, 1200px);
+    max-height: 92vh;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, .45);
+  }
+  dialog.lightbox::backdrop { background: rgba(10, 14, 24, .72); backdrop-filter: blur(2px); }
+  .lb-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .lb-cap { font-size: 14px; font-weight: 600; }
+  .lb-close {
+    min-width: 34px;
+    min-height: 34px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel-alt);
+    color: var(--ink);
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .lb-body { padding: 14px; overflow: auto; max-height: calc(92vh - 56px); text-align: center; }
+  .lb-body img { max-width: 100%; height: auto; border-radius: 8px; }
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: minmax(0, 1fr); }
+    .sidebar { display: none; }
+    .mobile-toc { display: block; }
+  }
+  @media (max-width: 720px) {
+    html { scroll-padding-top: calc(var(--topbar-h, 128px) + 12px); }
+    .split { grid-template-columns: minmax(0, 1fr); }
+    section.chapter { padding: 20px 16px; }
+    .hero { padding: 24px 18px; }
+  }
+  @media (max-width: 520px) {
+    html { scroll-padding-top: calc(var(--topbar-h, 156px) + 12px); }
+    .topbar-inner { padding: 8px 12px; gap: 8px; }
+    .brand { font-size: 16px; gap: 6px; }
+    .top-nav { gap: 6px; }
+    .top-nav a, .theme-btn { min-height: 34px; padding: 5px 10px; font-size: 13px; }
+    .layout { padding: 16px 12px 48px; gap: 18px; }
+    .hero { padding: 20px 14px; }
+    section.chapter { padding: 16px 14px; }
+    th { white-space: normal; }
+  }
+  @media print {
+    .topbar, .sidebar, .mobile-toc, dialog { display: none !important; }
+    .layout { display: block; padding: 0; }
+    body { background: #fff; color: #000; }
+    section.chapter, .hero { box-shadow: none; break-inside: avoid; }
+  }
 </style>
 </head>
 <body>
-<div class="deck" id="deck">
+<a class="skip-link" href="#main">本文へ移動</a>
 
-<section class="slide cover">
-  <h1>Solitaire Lab 詳細マニュアル</h1>
-  <div class="sub">学園アイドルマスターの「ソリティア」で、<br>どの順番で札を使えば目標点に届きやすいかを教えてくれるツールです。</div>
-  <div class="ver">版 1.24.0 ・ ← → キー、または画面の左右を押してページをめくります</div>
-</section>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="../">Solitaire Lab <span class="badge">詳細マニュアル</span></a>
+    <nav class="top-nav" aria-label="ガイドの切り替え">
+      <a href="summary.html">概要</a>
+      <a class="current" href="index.html" aria-current="page">詳細マニュアル</a>
+      <a class="primary" href="../">ツールを開く</a>
+      <button type="button" class="theme-btn" id="themeBtn" aria-pressed="false">ダーク切替</button>
+    </nav>
+  </div>
+</header>
 
-<section class="slide">
-  <h2>目次</h2>
-  <ol class="toc">
-    <li><a href="#3">このツールについて</a></li>
-    <li><a href="#4">開く</a></li>
-    <li><a href="#5">画面の見かた</a></li>
-    <li><a href="#6">デッキを登録する</a></li>
-    <li><a href="#7">札の種類を変える</a></li>
-    <li><a href="#8">ゲームの状態を入力する</a></li>
-    <li><a href="#9">札を振り分ける</a></li>
-    <li><a href="#10">その他の条件を入力する</a></li>
-    <li><a href="#11">詳しい条件を入力する</a></li>
-    <li><a href="#12">ドリンクを温存する（HIF の1回目の試験）</a></li>
-    <li><a href="#13">点数を伸ばす</a></li>
-    <li><a href="#14">計算する</a></li>
-    <li><a href="#15">結果を見る</a></li>
-    <li><a href="#16">結果をくわしく見る</a></li>
-    <li><a href="#17">ゲームを進めながら使う</a></li>
-    <li><a href="#18">手順の一覧表を見る</a></li>
-    <li><a href="#19">途中から・次のターンから計算する</a></li>
-    <li><a href="#20">計算が終わらないとき</a></li>
-    <li><a href="#21">設定を変える</a></li>
-    <li><a href="#22">札の効果を追加・修正する</a></li>
-    <li><a href="#23">困ったときは</a></li>
-  </ol>
-</section>
-
-<section class="slide">
-  <h2><span class="no">1</span>このツールについて</h2>
-  <div class="body"><div class="txt wide">
-    <ul>
-      <li>ゲームの画面と同じように手札・山札・指針などを入れると、<b>次に使う札</b>を教えてくれます。</li>
-      <li>「目標点に届く確率が一番高く、使うドリンクと手数が少ない」順番を探します。</li>
-      <li>札を使ったあとは、引いた札を選ぶだけで次の手がわかります。目標点に届かない引きになったときは、点が一番高くなる手を案内します（ドリンクも使う。「ドリンクを温存する」のときは札だけ。試作・未検証）。</li>
-      <li>入力したデッキや局面は、お使いの PC のブラウザに保存されます。外部に送られることはありません。</li>
-      <li>不具合・ご意見は、X の <a href="https://x.com/satosi_kubo/status/2119049241457004711" target="_blank" rel="noopener">@satosi_kubo の紹介の投稿</a>へのリプライでお知らせください（必要なときは DM でも）（「ヘルプ ▾ → 答えがおかしい？ 報告用の情報をコピー」の文も貼ってください）。匿名でのちょっとしたご意見は <a href="https://marshmallow-qa.com/a4q2vyysr5enxfg" target="_blank" rel="noopener">マシュマロ</a> へ。</li>
+<div class="layout">
+  <aside class="sidebar" aria-label="目次">
+    <p class="toc-title">目次</p>
+    <div class="toc-group">はじめに</div>
+    <ul class="toc-list">
+      <li><a href="#s1">1. このツールについて</a></li>
+      <li><a href="#s2">2. 開き方とアップデート</a></li>
+      <li><a href="#s3">3. 画面の構成</a></li>
     </ul>
-    <div class="warn">ご注意：計算するのはソリティアを行う1ターンの中だけです。体力・元気は計算に入れていません。全力値は、入力した値をもとに計算します（試作・未検証）。ターンのはじめに起きる効果は、起きたあとの数値を入力してください。</div>
-    <div class="warn">cm燕のように全力を絡める場合について：このツールは1ターンだけのソリティアを想定しているため、全力の効果と、ターンをまたぐ効果（ソリティアのターンに発動するものは除く）は計算に入れていません。オバドラループを含めた計算はできません。オバドラを含む1ターンのソリティアは計算できます。</div>
-  </div></div>
-</section>
-
-<section class="slide">
-  <h2><span class="no">2</span>開く</h2>
-  <div class="body"><div class="txt wide">
-    <ol>
-      <li>ブラウザ（PC の Chrome・Edge など）で <b>https://nomot-69.github.io/solitaire-lab/</b> を開きます。インストールは要りません。</li>
-      <li>Solitaire Lab の画面が表示されます。次からすぐ開けるように、ブックマークしておくと便利です。</li>
-    </ol>
-    <div class="tip">ヒント：計算はすべて、使っている PC のブラウザの中で行います。入力したデッキや局面は、そのブラウザの中だけに保存され、どこにも送られません。</div>
-    <div class="tip">ヒント：新しい版が出ると、開き直したときに自動で新しい版になります（古い版が出るときは、ページを読み込み直してください）。登録したデッキはそのまま残ります。</div>
-  </div></div>
-</section>
-
-<section class="slide">
-  <h2><span class="no">3</span>画面の見かた</h2>
-  <div class="body col"><div class="txt wide">
-    画面上部のメニューで画面を切り替えます。ふだん使うのは「<b>ソリティア</b>」と「<b>デッキ</b>」の2つです。ソリティアの画面では、<b>左側にゲームの状態</b>、<b>右側に計算結果</b>が表示されます。
-  </div><div class="pic"><img src="img/07-turn-input.webp" alt="ソリティアの画面"></div></div>
-</section>
-
-<section class="slide">
-  <h2><span class="no">4</span>デッキを登録する</h2>
-  <div class="body"><div class="txt">
-    <ol>
-      <li>「デッキ」を開き、「＋ 新しいデッキ」を押して名前を付けます。</li>
-      <li>右上でプラン（アノマリー・センス・ロジック）を選びます。</li>
-      <li>検索欄に札の名前を入れます。略称でも探せます（例：エンテイ、ドル宣）。</li>
-      <li>一覧の札を押すか、左のデッキへドラッグすると、デッキに追加されます。</li>
-      <li>「ドリンク」「P アイテム」も同じように追加します。</li>
-    </ol>
-    <div class="tip">ヒント：レア度や入手方法（サポートカード・アイドル固有など）で絞り込めます。デッキは自動で保存されます。</div>
-  </div><div class="pic"><img src="img/01-deck.webp" alt="デッキの画面"></div></div>
-</section>
-
-<section class="slide">
-  <h2><span class="no">5</span>札の種類を変える</h2>
-  <div class="body"><div class="txt">
-    <p>デッキの札を押すとメニューが開きます。</p>
-    <ul>
-      <li><b>通常／＋</b>：強化前と強化後を切り替えます。</li>
-      <li><b>カスタマイズ</b>：段階を選びます。</li>
-      <li><b>HIF</b>：HIF が付けられる札だけに表示されます。同じ名前の札に HIF を付けても、効果が出るのはレッスン中に最初に使った1枚だけです（再動の札は合わせて2回まで）。同じ名前の HIF の札が2枚以上あるときは、ソリティアの前に使ったかを P アイテムの下の欄で入れます。</li>
-      <li><b>わたしの人生を込めて</b>：手を伸ばした先にだけに表示されます。最初から「回数+2」が入っています（札に「人生 回数+2」の印）。まだ使っていないときは外してください。</li>
-      <li><b>1枚ふやす／デッキから外す</b></li>
+    <div class="toc-group">準備と入力</div>
+    <ul class="toc-list">
+      <li><a href="#s4">4. デッキを登録する</a></li>
+      <li><a href="#s5">5. 札の強化・カスタム・HIF</a></li>
+      <li><a href="#s6">6. 試験の数値を入力する</a></li>
+      <li><a href="#s7">7. 札を領域へ振り分ける</a></li>
+      <li><a href="#s8">8. 全力値・継続効果・Pアイテム</a></li>
+      <li><a href="#s9">9. 詳しい条件を入力する</a></li>
     </ul>
-    <div class="tip">ヒント：札の上の色の帯は、その札で変わる指針です。<span class="chip s1">強気</span> <span class="chip s2">温存</span> <span class="chip s3">のんびり</span></div>
-  </div><div class="pic"><img src="img/02-deck-edit.webp" alt="札のメニュー"></div></div>
-</section>
-
-<section class="slide">
-  <h2><span class="no">6</span>ゲームの状態を入力する</h2>
-  <div class="body col"><div class="txt wide">
-    <table>
-      <tr><th>指針</th><td>今の指針のボタンを押します</td><th>行動回数</th><td>＋ − で合わせます</td></tr>
-      <tr><th>目標点</th><td>ゲームの画面の目標点のまま（下の「140万」「240万」を押しても入ります）</td><th>熱意・熱意追加</th><td>ゲームの数値のまま</td></tr>
-      <tr><th>いまのスコア</th><td colspan="3">試験の途中なら、ゲームの画面の今のスコア（最初なら空欄）。「目標点 − いまのスコア」の残りの点で計算します</td></tr>
-      <tr><th>熱意倍率</th><td>ゲームの表示のまま（例：＋180）</td><th>試験倍率</th><td>例：4426</td></tr>
-      <tr><th>ドリンク（所持）</th><td colspan="3">今持っている本数を ＋ − で入れます（4本まで）。デッキに登録しただけでは 0 本です</td></tr>
-    </table>
-    <div class="tip">ヒント：ソリティアを始める時点の数値を入れてください。</div>
-  </div><div class="pic"><img src="img/04-hud.webp" alt="状態の入力欄"></div></div>
-</section>
-
-<section class="slide">
-  <h2><span class="no">7</span>札を振り分ける</h2>
-  <div class="body"><div class="txt">
-    <ol>
-      <li>デッキの札は、最初はすべて「山札」に入っています。</li>
-      <li>札を押し、移動先（手札・保留・捨て札・除外）を選びます。ドラッグで動かすこともできます。同じメニューで、通常／＋の切り替え・カスタマイズ・HIF の付け外しもできます（デッキの札が変わります）。</li>
-      <li>山札の枚数は自動で計算されます。置き場の場所は固定です（上に手札と保留、その下に山札、捨て札と除外）。空の置き場にも、札をドラッグして入れられます。</li>
-    </ol>
-    <div class="tip">ヒント：キーボードでも動かせます。<kbd>1</kbd> 手札 <kbd>2</kbd> 保留 <kbd>3</kbd> 捨て札 <kbd>4</kbd> 除外 <kbd>0</kbd> 山札</div>
-    <div class="tip">自己成長のある札（エンターテイナーなど）は、最初は「<b>成長MAX</b>」（育ちきった状態）で計算します。ゲームでまだ育っていなければ、札の「成長MAX」の印を押して回数を合わせてください。答えの上に「前提：… 自己成長 MAX として計算しました」と出ます。</div>
-    <div class="tip">成長は「<b>成長</b>」の欄に、札の詳細の「パラメータ上昇」「攻撃回数」の増えた分を入れます。点が大きい局面では誤差なので、空白でもかまいません。デッキにない札（眠気など）は「＋ デッキにない札を足す」から追加します。</div>
-  </div><div class="pic"><img src="img/05-card-menu.webp" alt="札のメニュー"></div></div>
-</section>
-
-<section class="slide">
-  <h2><span class="no">8</span>その他の条件を入力する</h2>
-  <div class="body"><div class="txt">
-    <p>入力の欄の横の「<b>?</b>」にマウスを乗せると、何を入れるかが表示されます。</p>
-    <p>全力値を使う札がデッキにあるときは「<b>全力値</b>」（ブースト・ラッシュなどがあるときは「<b>累計の全力値</b>」も）の欄が出ます。ゲームの画面の値を入れてください。全力値がコストの札（アンダンテなど）は、全力値が足りるときだけ使えます。</p>
-    <p>夏夜に咲く思い出など、使ったあとも続く効果は、P アイテムの下の「<b>継続効果</b>」で「＋ 夏夜に咲く思い出+」を押して足し、ゲームの表示（5〜1。1 のときに札を使うと発動）を入れます。</p>
-    <p>デッキの P アイテムのうち、入力が必要なもの（発動済みの回数・カウンタ）は、熱意などの下に欄が出ます。ゲームの画面と見比べて入れてください（熱意倍率の欄には、発動した分も含めたゲームの表示の値を入れます）。</p>
-  </div><div class="pic"><img src="img/07-turn-input.webp" alt="入力の欄"></div></div>
-</section>
-
-<section class="slide">
-  <h2><span class="no">9</span>詳しい条件を入力する</h2>
-  <div class="body"><div class="txt">
-    <p>局面の入力の下の「▸ 詳しい条件」を押すと、次の項目が表示されます。必要なときだけ入力してください。</p>
-    <ul>
-      <li>スコア上昇、残りターン</li>
-      <li>このターンで使ってよいドリンクの本数（ドリンクの上限）</li>
-      <li>温存・強気・のんびりになった回数</li>
-      <li>前に入力した局面の呼び出し（「前の局面から始める」）</li>
+    <div class="toc-group">最適化モード</div>
+    <ul class="toc-list">
+      <li><a href="#s10">10. ドリンクを温存する（HIF 1回目）</a></li>
+      <li><a href="#s11">11. 点数を伸ばす（HIF 2回目）</a></li>
     </ul>
-  </div><div class="pic"><img src="img/06-more.webp" alt="詳しい条件"></div></div>
-</section>
-
-<section class="slide">
-  <h2><span class="no">10</span>ドリンクを温存する（HIF の1回目の試験）</h2>
-  <div class="body col"><div class="txt wide">
-    <ul>
-      <li>ふだんは、ドリンクの本数は比べず、<b>届く確率 → 手数</b>の順で一番よい手を選びます（ほとんどのシナリオ、HIF の2回目の試験）。</li>
-      <li>HIF（試験が2回続くシナリオ）の1回目で、2回目のためにドリンクを残したいときは、目標点の下の「<b>ドリンクを温存する</b>」にチェックを入れます。届く確率 → ドリンク → 手数 の順で比べ、ドリンクを少なく使う手を選びます。</li>
-      <li>温存するときは「<b>95%の答えも出す</b>」も選べます。入れると「達成率最大」の下に「<b>95%で良ければ</b>」（達成率 95% 以上で、ドリンクをもっと少なくする答え）が1行で並び、「こちらでプレイする」で切り替えられます。</li>
+    <div class="toc-group">計算とプレイ案内</div>
+    <ul class="toc-list">
+      <li><a href="#s12">12. 計算を実行する</a></li>
+      <li><a href="#s13">13. 結果の読み方</a></li>
+      <li><a href="#s14">14. 結果を詳しく見る</a></li>
+      <li><a href="#s15">15. ゲームを進めながら使う</a></li>
+      <li><a href="#s16">16. 全手順の一覧表・CSV</a></li>
+      <li><a href="#s17">17. 途中から・次のターンから計算</a></li>
+      <li><a href="#s18">18. 計算が終わらないとき</a></li>
     </ul>
-  </div><div class="pic"><img src="img/17-lastexam.webp" alt="ドリンクを温存する"></div></div>
-</section>
-
-<section class="slide">
-  <h2><span class="no">11</span>点数を伸ばす</h2>
-  <div class="body"><div class="txt">
-    <ul>
-      <li>ふだんの計算は、目標点に届けば、その先の点は追いません。</li>
-      <li>目標点に届いた後も点を伸ばしたいとき（<b>HIF の2回目の試験におすすめ</b>。計算が重ければ外す）は、目標点の下の「<b>点数を伸ばす</b>」にチェックを入れます。届く確率を一番に、同じなら<b>期待最終点</b>（届いた先も含めた最終点の平均）が高い手を選びます。</li>
-      <li>答えには、達成率・<b>届いたときの平均点</b>（目標点に届いた場合の最終点の平均）・<b>最低最終点</b>（一番悪い引きのときの最終点）が出ます。ドリンク・手数は表示だけで、比べません。</li>
-      <li>「ドリンクを温存する」とは同時に使えません。続きからの計算・途中からの即答・95%の答え・比較表はありません。</li>
+    <div class="toc-group">設定・応用・FAQ</div>
+    <ul class="toc-list">
+      <li><a href="#s19">19. 設定とデータ引き継ぎ</a></li>
+      <li><a href="#s20">20. 札の効果を追加・修正する</a></li>
+      <li><a href="#s21">21. 困ったときは（FAQ）</a></li>
     </ul>
-  </div><div class="pic"><img src="img/18-beyond.webp" alt="点数を伸ばす"></div></div>
-</section>
+  </aside>
 
-<section class="slide">
-  <h2><span class="no">12</span>計算する</h2>
-  <div class="body"><div class="txt">
-    <ol>
-      <li>右側の一番上で、入力に問題がないか（✔ / ✖）を確認します。</li>
-      <li>その下の「<b>計算する</b>」を押します。答えが出たあとは、同じ場所が「計算し直す」になります。</li>
-      <li>計算中は経過時間と途中の答えが表示されます。表示されている答えでよければ「<b>この答えで決める</b>」を押すと、その答えで「使った →」から始められます（待つと、もっと良い答えが見つかることがあります）。答えが出る前にやめるときは「計算をやめる」。</li>
-    </ol>
-    <div class="tip">ヒント：計算にかける時間は、右上の「設定 ▾」→「設定」で変えられます（はじめは60秒）。</div>
-    <div class="warn">ご注意：入力を変えると、表示中の結果は古くなります。もう一度「計算する」を押してください。</div>
-  </div><div class="pic"><img src="img/08-running.webp" alt="計算中"></div></div>
-</section>
+  <main id="main">
+    <span id="1" class="legacy-anchor" aria-hidden="true"></span><span id="2" class="legacy-anchor" aria-hidden="true"></span>
+    <div class="hero">
+      <div class="hero-meta">
+        <span class="badge">版 1.25.0</span>
+        <span>ページ内検索（Ctrl+F）対応・画像はクリックで拡大</span>
+      </div>
+      <h1>Solitaire Lab 詳細マニュアル</h1>
+      <p>学園アイドルマスターの「ソリティア」で、目標スコアの達成率を高める手順を探すための詳しい操作ガイドです。はじめての方は先に <a href="summary.html">概要ガイド</a> をご覧いただくと全体像がつかみやすくなります。</p>
+    </div>
 
-<section class="slide">
-  <h2><span class="no">13</span>結果を見る</h2>
-  <div class="body"><div class="txt">
-    <ul>
-      <li><b>次の手</b>：次に使う札（または飲むドリンク）です。</li>
-      <li><b>達成率</b>：目標点に届く確率です。</li>
-      <li><b>ドリンク</b>：このあと使うドリンクの、平均の本数です。</li>
-      <li><b>手数</b>：このあと札やドリンクを使う、平均の回数です（ドリンク・手数は、引く札によって変わる数の見込みです）。</li>
-      <li>左上の「<b>最善（確定）</b>」は、すべての手順を調べ終わった、一番よい結果という意味です。</li>
-    </ul>
-    <div class="tip">ヒント：「同じ評価の別の手順があります」は、「▸ 詳しく」の中に出ます。</div>
-  </div><div class="pic"><img src="img/09b-answer-panel.webp" alt="計算結果"></div></div>
-</section>
+    <details class="mobile-toc">
+      <summary>目次を開く</summary>
+      <ul class="toc-list">
+        <li><a href="#s1">1. このツールについて</a></li>
+        <li><a href="#s2">2. 開き方とアップデート</a></li>
+        <li><a href="#s3">3. 画面の構成</a></li>
+        <li><a href="#s4">4. デッキを登録する</a></li>
+        <li><a href="#s5">5. 札の強化・カスタム・HIF</a></li>
+        <li><a href="#s6">6. 試験の数値を入力する</a></li>
+        <li><a href="#s7">7. 札を領域へ振り分ける</a></li>
+        <li><a href="#s8">8. 全力値・継続効果・Pアイテム</a></li>
+        <li><a href="#s9">9. 詳しい条件を入力する</a></li>
+        <li><a href="#s10">10. ドリンクを温存する（HIF 1回目）</a></li>
+        <li><a href="#s11">11. 点数を伸ばす（HIF 2回目）</a></li>
+        <li><a href="#s12">12. 計算を実行する</a></li>
+        <li><a href="#s13">13. 結果の読み方</a></li>
+        <li><a href="#s14">14. 結果を詳しく見る</a></li>
+        <li><a href="#s15">15. ゲームを進めながら使う</a></li>
+        <li><a href="#s16">16. 全手順の一覧表・CSV</a></li>
+        <li><a href="#s17">17. 途中から・次のターンから計算</a></li>
+        <li><a href="#s18">18. 計算が終わらないとき</a></li>
+        <li><a href="#s19">19. 設定とデータ引き継ぎ</a></li>
+        <li><a href="#s20">20. 札の効果を追加・修正する</a></li>
+        <li><a href="#s21">21. 困ったときは（FAQ）</a></li>
+      </ul>
+    </details>
 
-<section class="slide">
-  <h2><span class="no">14</span>結果をくわしく見る</h2>
-  <div class="body"><div class="txt">
-    <p>「▸ 詳しく」を押すと、次の内容が表示されます。</p>
-    <ul>
-      <li>達成率を95%・99%・100%にしたい場合の、それぞれの結果</li>
-      <li>最終的なスコアの平均と、一番低い場合のスコア</li>
-      <li>計算にかかった時間など</li>
-    </ul>
-  </div><div class="pic"><img src="img/10-details.webp" alt="くわしい結果"></div></div>
-</section>
+    <div class="part-label">はじめに</div>
 
-<section class="slide">
-  <h2><span class="no">15</span>ゲームを進めながら使う</h2>
-  <div class="body"><div class="txt">
-    <ol>
-      <li>「1手目」「2手目」…と、使う札が出ます。ゲームでその札を使います。</li>
-      <li>「<b>ゲームで使ったら押す →</b>」を押します（ドリンクは「ゲームで飲んだら押す」）。ボタンの下に、次の手の予定や、引く可能性がある札が出ます。</li>
-      <li>札を引いたときは「何を引きましたか？」で、引いた札を1枚ずつ押します（順は関係ありません）。</li>
-      <li>次の手が表示されます。これをくり返します。「使うとスコア」（例：23,370 × 5回 ＝ +116,850）でゲームの点と見比べられます。</li>
-    </ol>
-    <div class="tip">ヒント：押し間違えたときは「1つ戻す」を押します。ゲームと違うことが起きたときは、状態を入力し直して計算してください。</div>
-  </div><div class="pic"><img src="img/11-draw.webp" alt="引いた札を選ぶ"></div></div>
-</section>
+    <section class="chapter" id="s1">
+      <span id="3" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">1</span>このツールについて</h2>
+      <ul>
+        <li>ゲーム画面と同じように手札・山札・指針・ドリンクなどを入力すると、<strong>次に使うべき札（またはドリンク）</strong>を計算して案内します。</li>
+        <li>基本の探索では「目標スコアに届く確率が最も高く、消費ドリンクや手数が少ない手順」を確率ベースで厳密に求めます。</li>
+        <li>札を使ったあとは実際に引いた札を選ぶだけで次の一手が出ます。目標スコアに届かない引きになってしまった場合でも、その時点から最もスコアを伸ばせる手を案内します（通常モードはドリンク使用あり、「ドリンクを温存する」のときは札のみ）。</li>
+        <li>入力したデッキ・局面・計算処理はすべてお使いのブラウザ内で完結し、外部サーバーへ送信されません。</li>
+        <li>不具合やご意見は、X の <a href="https://x.com/satosi_kubo/status/2119049241457004711" target="_blank" rel="noopener">@satosi_kubo の紹介投稿へのリプライ</a>（必要に応じて DM）でお知らせください。「ヘルプ ▾ → 答えがおかしい？ 報告用の情報をコピー」の文面を添えていただくと検証がスムーズです。匿名のご意見は <a href="https://marshmallow-qa.com/a4q2vyysr5enxfg" target="_blank" rel="noopener">マシュマロ</a> でも受け付けています。</li>
+      </ul>
+      <div class="callout warn">
+        <strong>計算範囲のご注意</strong>：ソリティアを行う<strong>1ターン内</strong>を対象としています。体力・元気の増減は計算対象外です。全力値は入力値をもとに計算します。ターン開始時に発動する効果は、発動後の数値を初期状態として入力してください。<br>
+        cm燕などの全力状態への自動移行や、ソリティア以外のターンをまたぐ効果は計算対象外です。
+      </div>
+    </section>
 
-<section class="slide">
-  <h2><span class="no">16</span>手順の一覧表を見る</h2>
-  <div class="body col"><div class="txt wide">
-    「全手順の表（くわしく見たい人向け）」を押すと、手順の一覧表が表示されます。<br>
-    「手順ごと」では、引いた札の出方ごとに、最初から終わりまでの手順を1つずつ見られます（起きやすい順に「手順1」「手順2」…）。「◀ 前」「次 ▶」や一覧で切り替えます。「全部の表」では、すべての分かれを1つの表で見られます。手順がとても多い答えでは、起きやすい順に100通りだけを出します（どれも最後まで）。プレイの案内で進めている途中に開くと、「今のプレイの手順」（ここまでの手と、その先の起きやすい続き）が出ます。<br>
-    「表示する列」で、見たい項目（熱意倍率・指針・残り行動・夏夜に咲く思い出の火力など）にチェックを入れると、その列が出ます。「CSV に書き出す」を押すと、すべての列を Excel などで開けるファイルに保存できます。
-  </div><div class="pic"><img src="img/13-steps.webp" alt="手順の一覧表"></div></div>
-</section>
+    <section class="chapter" id="s2">
+      <span id="4" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">2</span>開き方とアップデート</h2>
+      <ol>
+        <li>ブラウザ（PC の Chrome・Edge 推奨）で <a href="https://nomot-69.github.io/solitaire-lab/">https://nomot-69.github.io/solitaire-lab/</a> を開きます。インストールは不要です。</li>
+        <li>すぐ開けるようブックマークしておくと便利です。</li>
+      </ol>
+      <div class="callout ok">
+        新しいバージョンが公開されると、ページを開き直したときに自動で更新されます（古い表示が残る場合は再読み込みしてください）。登録済みのデッキや設定はブラウザ内にそのまま保持されます。
+      </div>
+    </section>
 
-<section class="slide">
-  <h2><span class="no">17</span>途中から・次のターンから計算する</h2>
-  <div class="body"><div class="txt">
-    <ul>
-      <li><b>ここから局面を作る</b>：ゲームの途中の状態を、そのまま入力に取り込みます。全身全霊などで札を引いたあとに計算し直すと、計算が速くなります。目標点は、それまでに取った点数を引いた値になります。最適な答えが出ていれば、作った局面を直さずに「計算する」を押すと、前の答えからすぐに答えが出ます。</li>
-      <li><b>次のターンの局面を作る</b>：ターンの終わりの状態から、次のターンの入力を作ります。手札は捨て札に移り、行動回数は1になります。</li>
-    </ul>
-    <div class="tip">ヒント：どちらの場合も、ゲームの画面と見比べて、違うところがあれば直してください。元の入力は「詳しい条件」の「前の局面から始める」で呼び出せます。</div>
-  </div><div class="pic"><img src="img/14-mid.webp" alt="途中から作った入力"></div></div>
-</section>
+    <section class="chapter" id="s3">
+      <span id="5" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">3</span>画面の構成</h2>
+      <div class="stack">
+        <p>画面上部のメニューからタブを切り替えます。ふだん使うのは「<strong>ソリティア</strong>」と「<strong>デッキ</strong>」の2つです。ソリティア画面では、<strong>左側に局面の入力</strong>、<strong>右側に計算結果とプレイ案内</strong>が表示されます。</p>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/07-turn-input.webp" data-caption="ソリティア画面の全体構成（左：局面入力、右：計算結果・案内）">
+            <img src="img/07-turn-input.webp" alt="ソリティア画面の全体レイアウト" loading="lazy" width="1800" height="1125">
+          </button>
+          <figcaption>クリックで画像を拡大できます</figcaption>
+        </figure>
+      </div>
+    </section>
 
-<section class="slide">
-  <h2><span class="no">18</span>計算が終わらないとき</h2>
-  <div class="body"><div class="txt wide">
-    <ul>
-      <li>時間内にすべての手順を調べきれなかったときは、左上に「<b>今のところの最善</b>」と表示されます。これは「時間内に見つかった中で一番よい手順」という意味です。</li>
-      <li>「<b>続きから計算する</b>」を押すと、それまでの計算を活かして続けます。押すたびに結果が良くなり、調べ終わると「最善（確定）」になります。</li>
-      <li>計算が重いときは、「ここから局面を作る」を使って、札を引いたあとから計算すると速くなります。</li>
-    </ul>
-    <div class="tip">ヒント：達成率が 0% と表示されても、目標点に届かないと決まったわけではありません。計算を続けると見つかることがあります。</div>
-    <div class="tip">数字の箱の下に「<b>飲むドリンク：9手目にほうじ茶</b>」のように、いちばん起きやすい引きで何手目に何を飲むかが出ます。引きによって変わるときは、そう書き添えます。ドリンクを温存する計算でドリンクを使う答えのときは、少しあとに「<b>ドリンクを飲まないと：達成率 ○%</b>」も出ます。達成率が 100% でないときは「<b>届かない引き（○%）のときにも、平均 ○ 本飲みます（届く引きでは平均 ○ 本）</b>」も出るので、飲む価値を比べられます。「95%の答えも出す」を入れて、95%の答えが同じだったときは「同じでした」と出ます。</div>
-    <div class="tip">届かないと決まったときは、答えの欄に「<b>なぜ届かないか：1手目に取れる点</b>」が出ます。手ごとの点（引きで変わるときは幅）、使えない札とその理由、計算に使った値（指針の倍率・熱意・試験倍率など）を見て、入力がゲームの画面と合っているか確かめてください。</div>
-  </div></div>
-</section>
+    <div class="part-label">準備と入力</div>
 
-<section class="slide">
-  <h2><span class="no">19</span>設定を変える</h2>
-  <div class="body"><div class="txt">
-    <ul>
-      <li><b>答えの選び方</b>：はじめは「達成率をできるだけ高くする」です。</li>
-      <li><b>比べる順番</b>：ドリンクを温存するとき、ドリンクの本数・達成率・手数のどれを優先するかを選べます。</li>
-      <li><b>自然さ</b>：チェックを入れると、同じくらい良い手順が複数あるとき、最終スコアが高いほうを選びます。</li>
-      <li><b>計算の予算</b>：1回の計算にかける時間です。</li>
-      <li><b>保存データ</b>：デッキなどをファイルに書き出し、別の PC で読み込めます。</li>
-    </ul>
-  </div><div class="pic"><img src="img/15-settings.webp" alt="設定"></div></div>
-</section>
+    <section class="chapter" id="s4">
+      <span id="6" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">4</span>デッキを登録する</h2>
+      <div class="split">
+        <div>
+          <ol>
+            <li>上部メニューの「デッキ」を開き、「＋ 新しいデッキ」で名前を付けます。</li>
+            <li>右上でプラン（アノマリー・センス・ロジック）を選びます。</li>
+            <li>検索欄に札の名前を入力します。名前の一部や略称（例：エンテイ、ドル宣）でも検索できます。</li>
+            <li>一覧の札をクリックするか、左のデッキ欄へドラッグして追加します。</li>
+            <li>「ドリンク」「Pアイテム」タブも同じ手順で登録します。</li>
+          </ol>
+          <div class="callout">レア度や入手元（サポートカード・アイドル固有など）で絞り込みができます。変更内容は自動でブラウザに保存されます。</div>
+        </div>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/01-deck.webp" data-caption="デッキ画面：カード・ドリンク・Pアイテムを検索して登録">
+            <img src="img/01-deck.webp" alt="デッキ登録画面" loading="lazy" width="1800" height="1125">
+          </button>
+        </figure>
+      </div>
+    </section>
 
-<section class="slide">
-  <h2><span class="no">20</span>札の効果を追加・修正する</h2>
-  <div class="body"><div class="txt">
-    <p>右上の「設定 ▾」→「札の設定」で、次のことができます。</p>
-    <ul>
-      <li><b>アビリティの効果（HIF など）</b>：対象の札と効果を設定します。</li>
-      <li><b>自作の札</b>：名前・種類・効果を決めて、自分で札を作れます。</li>
-      <li><b>データの上書き</b>：ゲームと動きが違う札の効果を直せます。</li>
-      <li><b>データの更新</b>：新しい札のデータ（CSV）を読み込めます。</li>
-      <li><b>足した札の点検</b>：追加した札が正しく計算されるか確認します。</li>
-    </ul>
-    <div class="tip">ヒント：入力に誤りがあると、画面の上に表示されます。</div>
-  </div><div class="pic"><img src="img/16-cards.webp" alt="札の設定"></div></div>
-</section>
+    <section class="chapter" id="s5">
+      <span id="7" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">5</span>札の強化・カスタマイズ・HIF</h2>
+      <div class="split">
+        <div>
+          <p>デッキ内の札をクリックすると編集メニューが開きます。</p>
+          <ul>
+            <li><strong>通常／＋</strong>：強化前と強化後を切り替えます。</li>
+            <li><strong>カスタマイズ</strong>：適用するカスタム段階を選びます。</li>
+            <li><strong>HIF</strong>：HIF を付与できる札に表示されます。同名カードに複数付けても効果が発動するのはレッスン中最初の1枚だけです（再動系は合計2回まで）。同名 HIF 札が2枚以上ある場合は、ソリティア前に使用済みかを Pアイテム下の欄で指定します。</li>
+            <li><strong>わたしの人生を込めて</strong>：「手を伸ばした先に」のみ表示され、初期状態で「回数+2」が付いています。まだ未発動の場合はチェックを外してください。</li>
+            <li><strong>1枚ふやす／デッキから外す</strong>：枚数を調整します。</li>
+          </ul>
+          <div class="callout">札の上部の色帯は変更先の指針を表します：<span class="chip s-str">強気</span> <span class="chip s-pres">温存</span> <span class="chip s-leis">のんびり</span></div>
+        </div>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/02-deck-edit.webp" data-caption="札の編集メニュー：強化・カスタマイズ・HIF・枚数変更">
+            <img src="img/02-deck-edit.webp" alt="札の編集メニュー画面" loading="lazy" width="1800" height="1125">
+          </button>
+        </figure>
+      </div>
+    </section>
 
-<section class="slide">
-  <h2><span class="no">21</span>困ったときは</h2>
-  <div class="body"><div class="txt wide">
-    <table>
-      <tr><th>結果がおかしい</th><td>結果の下、または「設定」にある「<b>報告用の情報をコピー</b>」（右上の「ヘルプ」の中にもあります）を押し、ひとこと添えて作者に送ってください。入力した内容と結果がコピーされます（個人情報は含まれません）。</td></tr>
-      <tr><th>計算が遅い</th><td>「ここから局面を作る」で途中から計算する、「詳しい条件」で使ってよいドリンクの本数（ドリンクの上限）を入れる、計算の時間を延ばす、のいずれかをお試しください。</td></tr>
-      <tr><th>別の PC・ブラウザで使いたい</th><td>右上の「設定 ▾」→「設定」の「ファイルに書き出す」で保存し、別の PC・ブラウザの「ファイルから読み込む」で読み込みます（保存はブラウザごとに別です）。</td></tr>
-      <tr><th>報告の局面を見たい</th><td>「ヘルプ ▾」→「報告から局面を戻す」に、報告用の情報（【Solitaire Lab 報告用】から最後まで）を貼ると、その局面を新しいデッキと局面として作ります。</td></tr>
-      <tr><th>ブラウザでは重すぎる</th><td>PC に Node があれば、報告用の情報を保存したファイルを <code>gui/tools/solve-report.mjs</code> で長い時間計算できます。できた答えのファイルは「ヘルプ ▾」→「PC で計算した答えのファイルを読み込む」で読み込めます。</td></tr>
-      <tr><th>開けない・表示がおかしい</th><td>ページを読み込み直してください。それでもだめなときは、使っているブラウザの名前と、表示された内容を作者に送ってください。</td></tr>
-      <tr><th>今の版を知りたい</th><td>画面の一番下に、版の番号が表示されています。</td></tr>
-    </table>
-    <div class="tip">このツールは、ファンが個人で作った非公式のものです（営利目的ではありません）。札などのデータは gakumas-tools を利用しています。画像の権利はゲームの権利者にあります。</div>
-  </div></div>
-</section>
+    <section class="chapter" id="s6">
+      <span id="8" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">6</span>試験の数値を入力する</h2>
+      <div class="stack">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th scope="col">項目</th><th scope="col">入れ方</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">指針</th><td>ソリティア開始時点の指針ボタンを選択します。</td></tr>
+              <tr><th scope="row">行動回数</th><td>残りのスキルカード使用可能回数を ＋ / − で合わせます。</td></tr>
+              <tr><th scope="row">目標点</th><td>ゲーム画面の目標スコアをそのまま入力します（下の「140万」「240万」ボタンからも入力可能）。</td></tr>
+              <tr><th scope="row">いまのスコア</th><td>試験途中の場合は現在のスコアを入力します（0点なら空欄で可）。「目標点 − いまのスコア」の残り必要点で計算されます。</td></tr>
+              <tr><th scope="row">熱意・熱意追加・熱意倍率</th><td>ゲーム画面に表示されている数値をそのまま入力します（例：熱意倍率 ＋180）。</td></tr>
+              <tr><th scope="row">試験倍率</th><td>そのターンの試験倍率（例：4426）を入力します。</td></tr>
+              <tr><th scope="row">ドリンク（所持）</th><td>今持っている本数を ＋ / − で設定します（最大4本）。デッキに登録しただけでは所持 0 本扱いになります。</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/04-hud.webp" data-caption="試験の数値入力欄（指針・目標点・いまのスコア・熱意・試験倍率・所持ドリンク）">
+            <img src="img/04-hud.webp" alt="数値入力欄のスクリーンショット" loading="lazy" width="1455" height="996">
+          </button>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter" id="s7">
+      <span id="9" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">7</span>札を領域へ振り分ける</h2>
+      <div class="split">
+        <div>
+          <ol>
+            <li>デッキの札は最初すべて「山札」に置かれています。</li>
+            <li>札をクリックして移動先（手札・保留・捨て札・除外）を選ぶか、ドラッグして動かします。同じメニューから通常／＋・カスタマイズ・HIF の変更もできます（デッキ側も連動して更新されます）。</li>
+            <li>山札の残枚数は自動計算されます。空の領域へも直接ドラッグできます。</li>
+          </ol>
+          <div class="callout">
+            <strong>キーボード操作</strong>：札を選んだ状態で <kbd>1</kbd> 手札 / <kbd>2</kbd> 保留 / <kbd>3</kbd> 捨て札 / <kbd>4</kbd> 除外 / <kbd>0</kbd> 山札 に移動できます。
+          </div>
+          <div class="callout">
+            <strong>自己成長（エンターテイナーなど）</strong>：初期状態では「<strong>成長MAX</strong>」として計算され、結果上部にも前提が表示されます。まだ育ちきっていない場合は、札の「成長MAX」表示をクリックして残り回数を合わせてください。
+          </div>
+          <div class="callout">
+            <strong>成長値と追加札</strong>：パラメータ上昇・攻撃回数の成長分は「成長」欄に入力できます（高スコア局面では誤差のため空欄でも構いません）。眠気などデッキ外の札は「＋ デッキにない札を足す」から追加できます。
+          </div>
+        </div>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/05-card-menu.webp" data-caption="札の移動メニュー（領域の振り分け・強化や成長の調整）">
+            <img src="img/05-card-menu.webp" alt="札の移動メニュー画面" loading="lazy" width="1500" height="960">
+          </button>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter" id="s8">
+      <span id="10" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">8</span>全力値・継続効果・Pアイテム</h2>
+      <div class="split">
+        <div>
+          <p>各入力欄の横にある「<strong>?</strong>」をクリック（またはホバー）すると、入力すべきゲーム内の項目が確認できます。</p>
+          <ul>
+            <li><strong>全力値／累計の全力値</strong>：全力値を参照する札がデッキにある場合のみ表示されます。ゲーム画面の値を入力してください（アンダンテなど全力値コストの札は、足りているときだけ使用可能になります）。</li>
+            <li><strong>継続効果</strong>：「夏夜に咲く思い出」など発動待ちの効果は、Pアイテム下の「継続効果」から追加し、ゲーム上の残りカウント（5〜1、1の状態で札を使うと発動）を入力します。</li>
+            <li><strong>Pアイテムの発動回数・カウンタ</strong>：入力が必要な Pアイテムを登録すると熱意欄の下に表示されます（熱意倍率には、すでに発動済みの上昇分も含めたゲーム画面の値をそのまま入れてください）。</li>
+          </ul>
+        </div>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/07-turn-input.webp" data-caption="全力値・継続効果・Pアイテムなど、必要な項目だけ自動で表示されます">
+            <img src="img/07-turn-input.webp" alt="その他条件の入力欄" loading="lazy" width="1800" height="1125">
+          </button>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter" id="s9">
+      <span id="11" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">9</span>詳しい条件を入力する</h2>
+      <div class="split">
+        <div>
+          <p>入力欄の下にある「▸ 詳しい条件」を開くと、補助的な条件を設定できます。必要な局面でのみ入力してください。</p>
+          <ul>
+            <li>スコア上昇（％）、残りターン数</li>
+            <li>このターンで使ってよいドリンクの本数（<strong>ドリンクの上限</strong>）</li>
+            <li>温存・強気・のんびりになった回数（タフネスなどの条件判定に使用）</li>
+            <li>直前に入力していた局面の復元（「前の局面から始める」）</li>
+          </ul>
+        </div>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/06-more.webp" data-caption="詳しい条件パネル：スコア上昇・ドリンク上限・指針変更回数など">
+            <img src="img/06-more.webp" alt="詳しい条件パネルの画面" loading="lazy" width="1455" height="1272">
+          </button>
+        </figure>
+      </div>
+    </section>
+
+    <div class="part-label">最適化モード</div>
+
+    <section class="chapter" id="s10">
+      <span id="12" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">10</span>ドリンクを温存する（HIF 1回目の試験）</h2>
+      <div class="stack">
+        <ul>
+          <li>通常（チェックなし）ではドリンク消費数は比較せず、<strong>達成率 → 手数</strong>の順で最良の手を選びます（通常シナリオや HIF 2回目向け）。</li>
+          <li>HIF 1回目など、次の試験のためにドリンクを残したいときは、目標点の下にある「<strong>ドリンクを温存する</strong>」にチェックを入れます。<strong>達成率 → 消費ドリンク → 手数</strong>の順で比較します。</li>
+          <li>あわせて「<strong>95%の答えも出す</strong>」を選ぶと、「達成率最大」の下に「<strong>95%で良ければ</strong>」（達成率 95% 以上を保ちつつドリンクをさらに節約する手順）が並び、「こちらでプレイする」ボタンで切り替えられます。</li>
+        </ul>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/17-lastexam.webp" data-caption="ドリンクを温存するモードと 95% 達成での温存案の表示">
+            <img src="img/17-lastexam.webp" alt="ドリンク温存モードの画面" loading="lazy" width="1455" height="956">
+          </button>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter" id="s11">
+      <span id="13" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">11</span>点数を伸ばす（HIF 2回目向け）</h2>
+      <div class="split">
+        <div>
+          <ul>
+            <li>通常モードでは目標スコアに到達した時点でそれ以上の加点は比較しません。</li>
+            <li>目標到達後もスコアを伸ばしたいとき（<strong>HIF 2回目の試験におすすめ</strong>）は、「<strong>点数を伸ばす</strong>」にチェックを入れます。達成率を最優先しつつ、同じ達成率なら<strong>期待最終点</strong>（到達後も含めた平均スコア）が最大になる手順を選びます。</li>
+            <li>結果には達成率のほか、<strong>届いたときの平均点</strong>と<strong>最低最終点</strong>（最悪の引きのときの最終点）が表示されます。ドリンク本数・手数は参考表示のみとなり比較対象にはなりません。</li>
+          </ul>
+          <div class="callout warn">「ドリンクを温存する」とは併用できません。また、続きからの計算・途中からの即答・95%の答え・比較表は対象外です。計算が重いときはチェックを外してください。</div>
+        </div>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/18-beyond.webp" data-caption="点数を伸ばすモード：期待最終点・届いたときの平均点・最低最終点を表示">
+            <img src="img/18-beyond.webp" alt="点数を伸ばすモードの画面" loading="lazy" width="630" height="1233">
+          </button>
+        </figure>
+      </div>
+    </section>
+
+    <div class="part-label">計算とプレイ案内</div>
+
+    <section class="chapter" id="s12">
+      <span id="14" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">12</span>計算を実行する</h2>
+      <div class="split">
+        <div>
+          <ol>
+            <li>右側の上部で入力チェック（✔ / ✖）に問題がないか確認します。</li>
+            <li>「<strong>計算する</strong>」を押します（計算後は「計算し直す」に変わります）。主要なアノマリー局面はブラウザ内蔵の WebAssembly エンジンで高速に処理されます。</li>
+            <li>計算中は経過時間と暫定の答えが表示されます。暫定案で十分なら「<strong>この答えで決める</strong>」でそのままプレイ案内へ進めます（待ち続けるとさらに良い解が見つかる場合があります）。中止したいときは「計算をやめる」を押します。</li>
+          </ol>
+          <div class="callout">1回の計算時間の上限（初期値 60 秒）は、右上の「設定 ▾ → 設定」から変更できます。</div>
+          <div class="callout warn">左側の入力を変更すると表示中の結果は古い状態になります。必ず「計算し直す」を押してください。</div>
+        </div>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/08-running.webp" data-caption="計算中の画面：経過時間と途中経過が表示されます">
+            <img src="img/08-running.webp" alt="計算中の画面" loading="lazy" width="630" height="597">
+          </button>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter" id="s13">
+      <span id="15" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">13</span>結果の読み方</h2>
+      <div class="split">
+        <div>
+          <ul>
+            <li><strong>次の手</strong>：今すぐ使うべきスキルカード、または飲むドリンクです。</li>
+            <li><strong>達成率</strong>：目標スコアに届く正確な確率です。</li>
+            <li><strong>ドリンク（使う）</strong>：この先で消費するドリンク本数の平均見込みです。</li>
+            <li><strong>手数</strong>：この先で使う札・ドリンクの合計回数の平均見込みです。</li>
+            <li><strong>最善（確定）</strong>：すべての手順を調べ終え、これ以上良い手順がないと確定した状態です（時間切れや操作数・状態数の上限で調べ切れなかった場合は「<strong>今のところの最善</strong>」と表示されます。区別と見方は <a href="#s18">「18. 計算が終わらないとき」</a> を参照）。</li>
+          </ul>
+          <h3>ドリンク比較と「届かない原因」の表示</h3>
+          <ul>
+            <li><strong>飲むドリンクの目安</strong>：数字の下に「飲むドリンク：9手目にほうじ茶」のように最頻経路での使用タイミングを表示します（引きで変わる場合はその旨を添えます）。</li>
+            <li><strong>飲まない場合との比較</strong>：温存モードでドリンクを使う解が出たときは、「ドリンクを飲まないと：達成率 ○%」や、達成率 100% 未満のときの「届かない引き（○%）のときにも平均 ○ 本飲みます（届く引きでは平均 ○ 本）」を並べて表示します。</li>
+            <li><strong>届かないときの原因チェック</strong>：達成率 0% と確定すると「なぜ届かないか：1手目に取れる点」を表示します。手ごとの獲得点・使えない札と理由・計算に使った倍率を確認して、入力ミスがないか見直せます。</li>
+          </ul>
+        </div>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/09b-answer-panel.webp" data-caption="結果パネル：確定度・次の一手・達成率・ドリンク・手数を確認できます">
+            <img src="img/09b-answer-panel.webp" alt="計算結果パネルの画面" loading="lazy" width="630" height="1149">
+          </button>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter" id="s14">
+      <span id="16" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">14</span>結果を詳しく見る</h2>
+      <div class="split">
+        <div>
+          <p>結果パネルの「▸ 詳しく」を開くと、次の追加情報を確認できます。</p>
+          <ul>
+            <li>達成率の目標を 95%・99%・100% に設定した場合の比較表</li>
+            <li>最終スコアの平均値および最低値</li>
+            <li>同じ評価となる別手順の有無</li>
+            <li>計算にかかった時間・使用した計算エンジン</li>
+          </ul>
+        </div>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/10-details.webp" data-caption="詳しい結果パネル：95/99/100% 比較表や最終スコアの内訳">
+            <img src="img/10-details.webp" alt="詳しい結果の表示画面" loading="lazy" width="630" height="1233">
+          </button>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter" id="s15">
+      <span id="17" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">15</span>ゲームを進めながら使う</h2>
+      <div class="split">
+        <div>
+          <ol>
+            <li>「1手目」「2手目」…と表示された札を実際のゲームで使用します。</li>
+            <li>使い終えたら「<strong>ゲームで使ったら押す →</strong>」（ドリンクは「ゲームで飲んだら押す」）を押します。ボタン下に次の手の予定や引く候補が表示されます。</li>
+            <li>カードを引いたら「何を引きましたか？」から引いた札を1枚ずつ選びます（順番は不問です）。</li>
+            <li>その引きに応じた次の一手が即座に表示されます。「使うとスコア」（例：23,370 × 5回 ＝ +116,850）で実機の加点と照らし合わせることもできます。</li>
+          </ol>
+          <div class="callout">押し間違えたときは「1つ戻す」で戻れます。実機と食い違いが出た場合は、その時点の状態を入力し直して再計算してください。</div>
+        </div>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/11-draw.webp" data-caption="プレイ案内画面：引いた札を選ぶと次の一手が更新されます">
+            <img src="img/11-draw.webp" alt="引いた札を選ぶプレイ画面" loading="lazy" width="630" height="995">
+          </button>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter" id="s16">
+      <span id="18" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">16</span>全手順の一覧表・CSV</h2>
+      <div class="stack">
+        <p>「<strong>全手順の表（くわしく見たい人向け）</strong>」を押すと、手順の全体像を表形式で確認できます。</p>
+        <ul>
+          <li><strong>手順ごと</strong>：起きやすい引きの順に「手順1」「手順2」…として最初から最後までを1本ずつ確認できます。</li>
+          <li><strong>全部の表</strong>：すべての分岐を1つの一覧で閲覧できます（分岐が非常に多い場合は確率の高い上位 100 通りを表示）。プレイ案内の途中で開くと「今のプレイの手順」が優先表示されます。</li>
+          <li><strong>表示列と CSV 出力</strong>：「表示する列」から熱意倍率・指針・残り行動・夏夜に咲く思い出の火力などを切り替えられ、「CSV に書き出す」で Excel 等で開けるファイルとして保存できます。</li>
+        </ul>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/13-steps.webp" data-caption="全手順の一覧表：分岐ごとの手順確認と CSV 書き出しに対応">
+            <img src="img/13-steps.webp" alt="全手順の一覧表画面" loading="lazy" width="1800" height="607">
+          </button>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter" id="s17">
+      <span id="19" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">17</span>途中から・次のターンから計算する</h2>
+      <div class="split">
+        <div>
+          <ul>
+            <li><strong>ここから局面を作る</strong>：プレイ案内で進めた途中の状態を、そのまま左側の入力欄へ取り込みます。全身全霊などで大きくカードを引いたあとに再計算すると、山札の不確定要素が減って計算が速くなります。すでに最適解が出ている場合は、入力を変えずに「計算する」を押すと前の結果から即座に答えが出ます。</li>
+            <li><strong>次のターンの局面を作る</strong>：ターン終了時の状態から次ターン開始時の入力を自動作成します（手札は捨て札へ移り、行動回数は 1 になります）。</li>
+          </ul>
+          <div class="callout">どちらの場合もゲーム画面と照らし合わせ、ターン開始時効果などの差分を補ってから計算してください。元の局面は「詳しい条件」の「前の局面から始める」から呼び戻せます。</div>
+        </div>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/14-mid.webp" data-caption="途中から作成した入力画面">
+            <img src="img/14-mid.webp" alt="途中から局面を作成した画面" loading="lazy" width="1800" height="775">
+          </button>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter" id="s18">
+      <span id="20" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">18</span>計算が終わらないとき・上限に達したとき</h2>
+      <ul>
+        <li><strong>時間切れで未完のとき</strong>：設定時間内にすべての手順を調べ切れなかった場合は「<strong>今のところの最善</strong>」（バッジにカーソルを合わせると「時間内に見つけた一番よい答えです」）が表示されます。「<strong>続きから計算する</strong>」を押すと、それまでの探索結果を引き継いで計算を再開でき、最後まで調べ終わると「<strong>最善（確定）</strong>」に変わります。</li>
+        <li><strong>操作数上限・状態数／メモリ上限に達したとき</strong>：1ターンの操作数上限や探索できる状態数・メモリの上限で調べる範囲を絞った場合も、画面のバッジは同じく「<strong>今のところの最善</strong>」と表示されます（カーソルを合わせると「調べる手や状態を絞った範囲での一番よい答えです」と表示され、時間切れと区別できます）。この場合は探索時間を延ばしても上限自体は変わらないため、「続きから計算する」が表示されない・時間を足しても変わらないことがあります。</li>
+        <li><strong>軽くして再計算する方法</strong>：探索空間が大きい局面や操作数上限に掛かる局面では、数手進めてから「ここから局面を作る」で残り手数を減らして計算し直すか、「詳しい条件」でドリンク上限を設定すると大幅に軽くなります。</li>
+      </ul>
+      <div class="callout">時間切れや計算途中で達成率 0% と表示されていても、届かないと確定したわけではありません。計算を続けることで達成手順が見つかることがあります。</div>
+    </section>
+
+    <div class="part-label">設定・応用・困ったとき</div>
+
+    <section class="chapter" id="s19">
+      <span id="21" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">19</span>設定とデータ引き継ぎ</h2>
+      <div class="split">
+        <div>
+          <p>右上の「設定 ▾ → 設定」から、動作やデータ管理を調整できます。</p>
+          <ul>
+            <li><strong>答えの選び方</strong>：初期設定は「達成率をできるだけ高くする」です。</li>
+            <li><strong>比べる順番</strong>：ドリンク温存時に、達成率・消費ドリンク・手数の優先順を選べます。</li>
+            <li><strong>自然さ</strong>：同じ評価の手順が複数あるとき、最終スコアが高いほうを優先します。</li>
+            <li><strong>計算の予算</strong>：1回の計算にかける制限時間（秒）を設定します。</li>
+            <li><strong>保存データ</strong>：登録済みデッキ・設定を JSON ファイルに書き出し、別の PC やブラウザへ読み込めます。</li>
+          </ul>
+        </div>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/15-settings.webp" data-caption="設定画面：優先順・計算時間・データ書き出し／読み込み">
+            <img src="img/15-settings.webp" alt="設定画面" loading="lazy" width="1800" height="1125">
+          </button>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter" id="s20">
+      <span id="22" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">20</span>札の効果を追加・修正する</h2>
+      <div class="split">
+        <div>
+          <p>右上の「設定 ▾ → 札の設定」から、カードデータのカスタマイズができます。</p>
+          <ul>
+            <li><strong>アビリティの効果（HIF など）</strong>：対象カードと効果を設定します。</li>
+            <li><strong>自作の札</strong>：名前・種別・効果を指定して新しい札を追加できます。</li>
+            <li><strong>データの上書き</strong>：実機と挙動が異なる札の効果を手元で修正できます。</li>
+            <li><strong>データの更新</strong>：新しい CSV データを読み込んで反映できます。</li>
+            <li><strong>足した札の点検</strong>：追加・修正した札が計算エンジンで正しく処理されるか検証します。</li>
+          </ul>
+          <div class="callout">記述に誤りがある場合は画面上部にエラー内容が表示されます。</div>
+        </div>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/16-cards.webp" data-caption="札の設定画面：自作カード追加・上書き・CSV更新・点検">
+            <img src="img/16-cards.webp" alt="札の設定画面" loading="lazy" width="1800" height="1125">
+          </button>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter" id="s21">
+      <span id="23" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">21</span>困ったときは（FAQ）</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th scope="col">状況</th><th scope="col">対処方法</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">計算結果がおかしい</th><td>結果パネル下部、または「ヘルプ ▾」にある「<strong>報告用の情報をコピー</strong>」を押し、状況をひとこと添えて作者（X リプライ／DM）へ送ってください。局面と結果だけがコピーされ、個人情報は含まれません。</td></tr>
+            <tr><th scope="row">計算が遅い・終わらない</th><td>①「ここから局面を作る」で数手先から再計算する、②「詳しい条件」でドリンク上限を入れる、③設定の計算予算を延ばす、のいずれかをお試しください。</td></tr>
+            <tr><th scope="row">別 PC・別ブラウザへ移したい</th><td>「設定 ▾ → 設定」の「ファイルに書き出す」で保存し、移行先の「ファイルから読み込む」で取り込みます（データはブラウザごとに保存されます）。</td></tr>
+            <tr><th scope="row">報告用の局面を再現したい</th><td>「ヘルプ ▾ → 報告から局面を戻す」に、報告テキスト（<code>【Solitaire Lab 報告用】</code> から末尾まで）を貼り付けると、新しいデッキと局面として復元できます。</td></tr>
+            <tr><th scope="row">ブラウザでは重すぎる局面</th><td>PC に Node.js がある環境なら、報告テキストを保存して <code>gui/tools/solve-report.mjs</code> で長時間計算でき、出力ファイルを「ヘルプ ▾ → PC で計算した答えのファイルを読み込む」から開けます。</td></tr>
+            <tr><th scope="row">開けない・表示が崩れる</th><td>ページを再読み込みしてください。改善しない場合は、お使いのブラウザ名とエラー表示を作者までお知らせください。</td></tr>
+            <tr><th scope="row">現在のバージョンを知りたい</th><td>ツール画面の最下部にバージョン番号が表示されています。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout warn">
+        Solitaire Lab はファンによる個人制作の非公式ツール（非営利）です。カード・ドリンク等のデータは <a href="https://github.com/gakumas-tools/gakumas-tools" target="_blank" rel="noopener">gakumas-tools</a>（BSD 3-Clause）を利用しています。画像の権利は『学園アイドルマスター』の権利者に帰属します。
+      </div>
+    </section>
+  </main>
 </div>
-<div class="nav"><button id="prev" title="前へ（←）">◀ 前へ</button><span id="count"></span><button id="next" title="次へ（→）">次へ ▶</button><button id="tocb" title="目次">目次</button></div>
+
+<footer>
+  Solitaire Lab 詳細マニュアル ・ 版 1.25.0
+</footer>
+
+<dialog class="lightbox" id="lightbox" aria-labelledby="lbCap">
+  <div class="lb-head">
+    <span class="lb-cap" id="lbCap"></span>
+    <button type="button" class="lb-close" id="lbClose" aria-label="閉じる">✕</button>
+  </div>
+  <div class="lb-body"><img id="lbImg" src="" alt=""></div>
+</dialog>
+
 <script>
-  const slides = [...document.querySelectorAll('.slide')];
-  slides.forEach((s, i) => { if (!s.querySelector('.foot')) s.insertAdjacentHTML('beforeend', `<div class="foot">Solitaire Lab 詳細マニュアル ・ ${i + 1} / ${slides.length}</div>`); });
-  let cur = Math.min(slides.length, Math.max(1, Number(location.hash.slice(1)) || 1)) - 1;
-  const fit = () => { const k = Math.min(innerWidth / 1320, (innerHeight - 56) / 760); slides.forEach(s => s.style.transform = `scale(${Math.min(k, 1.6)})`); };
-  const show = i => { cur = Math.max(0, Math.min(slides.length - 1, i)); slides.forEach((s, j) => s.classList.toggle('on', j === cur));
-    document.getElementById('count').textContent = `${cur + 1} / ${slides.length}`; history.replaceState(null, '', '#' + (cur + 1)); };
-  document.getElementById('prev').onclick = () => show(cur - 1);
-  document.getElementById('next').onclick = () => show(cur + 1);
-  document.getElementById('tocb').onclick = () => show(1);
-  addEventListener('keydown', e => { if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { show(cur + 1); e.preventDefault(); } if (['ArrowLeft', 'PageUp'].includes(e.key)) { show(cur - 1); e.preventDefault(); } if (e.key === 'Home') show(0); if (e.key === 'End') show(slides.length - 1); });
-  document.getElementById('deck').addEventListener('click', e => { if (e.target.closest('a,button,img')) return; e.clientX > innerWidth / 2 ? show(cur + 1) : show(cur - 1); });
-  document.querySelectorAll('.toc a').forEach(a => a.onclick = e => { e.preventDefault(); e.stopPropagation(); show(Number(a.getAttribute('href').slice(1)) - 1); });
-  addEventListener('hashchange', () => show((Number(location.hash.slice(1)) || 1) - 1));
-  addEventListener('resize', fit); fit(); show(cur);
+  const root = document.documentElement;
+  const topbar = document.querySelector('.topbar');
+  const syncTopbarHeight = () => {
+    if (!topbar) return;
+    root.style.setProperty('--topbar-h', Math.ceil(topbar.getBoundingClientRect().height) + 'px');
+  };
+  syncTopbarHeight();
+  addEventListener('resize', syncTopbarHeight, { passive: true });
+  if (topbar && typeof ResizeObserver === 'function') new ResizeObserver(syncTopbarHeight).observe(topbar);
+
+  const THEME_KEY = 'sol-manual-theme';
+  const readTheme = () => { try { return localStorage.getItem(THEME_KEY); } catch { return null; } };
+  const writeTheme = mode => { try { localStorage.setItem(THEME_KEY, mode); } catch {} };
+  const themeBtn = document.getElementById('themeBtn');
+  const mediaDark = matchMedia('(prefers-color-scheme: dark)');
+  const applyTheme = mode => {
+    if (mode === 'dark' || mode === 'light') root.dataset.theme = mode;
+    else delete root.dataset.theme;
+    const isDark = mode === 'dark' || (!mode && mediaDark.matches);
+    themeBtn.setAttribute('aria-pressed', String(isDark));
+    themeBtn.textContent = isDark ? 'ライト切替' : 'ダーク切替';
+  };
+  applyTheme(readTheme());
+  themeBtn.addEventListener('click', () => {
+    const isDark = themeBtn.getAttribute('aria-pressed') === 'true';
+    const next = isDark ? 'light' : 'dark';
+    writeTheme(next);
+    applyTheme(next);
+  });
+
+  const dlg = document.getElementById('lightbox');
+  const lbImg = document.getElementById('lbImg');
+  const lbCap = document.getElementById('lbCap');
+  document.querySelectorAll('.shot-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      lbImg.src = btn.dataset.zoom;
+      lbImg.alt = btn.querySelector('img')?.alt || '';
+      lbCap.textContent = btn.dataset.caption || lbImg.alt;
+      dlg.showModal();
+    });
+  });
+  document.getElementById('lbClose').addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+
+  const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const resolveHashTarget = hash => {
+    const raw = (hash || '').replace(/^#/, '');
+    if (!raw) return null;
+    const el = document.getElementById(raw);
+    if (!el) return null;
+    return el.classList.contains('legacy-anchor') ? (el.closest('section.chapter') || el.parentElement) : el;
+  };
+  const scrollToHash = (hash, smooth = false) => {
+    syncTopbarHeight();
+    const target = resolveHashTarget(hash);
+    if (!target) return false;
+    target.scrollIntoView({ behavior: smooth && !reduceMotion() ? 'smooth' : 'instant', block: 'start' });
+    return true;
+  };
+  document.querySelectorAll('.mobile-toc a').forEach(a => {
+    a.addEventListener('click', e => {
+      const det = a.closest('details');
+      const hash = a.getAttribute('href');
+      if (!det || !hash || !hash.startsWith('#')) return;
+      e.preventDefault();
+      det.open = false;
+      try { history.pushState(null, '', hash); } catch {}
+      scrollToHash(hash, true);
+    });
+  });
+  if (location.hash) requestAnimationFrame(() => scrollToHash(location.hash, false));
+  addEventListener('hashchange', () => scrollToHash(location.hash, false));
 </script>
 </body>
 </html>

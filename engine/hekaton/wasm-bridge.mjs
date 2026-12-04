@@ -1,10 +1,10 @@
-import {tecnaiModel} from '../talos/tomahawk.mjs?v=1.24.0';
-import {parse, toNum} from '../src/rational.mjs?v=1.24.0';
-import {tecnaiSetup} from './engine.mjs?v=1.24.0';
-import {materialize, replayPolicy} from './lex-policy.mjs?v=1.24.0';
-import {finishBeyondGoal} from './beyond-goal-core.mjs?v=1.24.0';
-import {finishFrontier} from './frontier-core.mjs?v=1.24.0';
-import {FRONTIER_CRITERIA, graphSpec, matchesLexObjective, missingCapabilities, REQUIRED_PROTOCOL} from './spec.mjs?v=1.24.0';
+import {tecnaiModel} from '../talos/tomahawk.mjs?v=1.25.0';
+import {parse, toNum} from '../src/rational.mjs?v=1.25.0';
+import {tecnaiSetup} from './engine.mjs?v=1.25.0';
+import {materialize, replayPolicy} from './lex-policy.mjs?v=1.25.0';
+import {finishBeyondGoal} from './beyond-goal-core.mjs?v=1.25.0';
+import {finishFrontier} from './frontier-core.mjs?v=1.25.0';
+import {FRONTIER_CRITERIA, graphSpec, matchesLexObjective, missingCapabilities, REQUIRED_PROTOCOL} from './spec.mjs?v=1.25.0';
 
 export const WASM_MAX_STATES = 1_500_000;
 export const WASM_MAX_FRONTIER = 16_384;

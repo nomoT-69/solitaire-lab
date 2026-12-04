@@ -1,6 +1,6 @@
-import {parseExpr, parseSequence} from '../talos/dsl.mjs?v=1.24.0';
-import {cardVariant, sharedAbilityItem} from '../talos/data.mjs?v=1.24.0';
-import {createTables, ONE, q, qadd, qmul} from './tables.mjs?v=1.24.0';
+import {parseExpr, parseSequence} from '../talos/dsl.mjs?v=1.25.0';
+import {cardVariant, sharedAbilityItem} from '../talos/data.mjs?v=1.25.0';
+import {createTables, ONE, q, qadd, qmul} from './tables.mjs?v=1.25.0';
 
 export const MAX_TYPES = 16, MAX_COUNT = 15, MAX_DRINKS = 4, MAX_RECS = 8, MAX_REC_L = 15;
 const HAND = 0, DISC = 2, REM = 4;
@@ -15,6 +15,7 @@ export const P_ITEMS_CAPABILITY = 'p-items';
 export const ENTERTAINER_CAPABILITY = 'entertainer-growth';
 export const CONDITIONAL_ANOMALY_CAPABILITY = 'conditional-anomaly';
 export const HOLD_TWO_CAPABILITY = 'hold-two';
+export const INLINE_COND_CAPABILITY = 'inline-cond';
 export const tecnaiSetup = setup => setup.loop === false ? {...setup, loop: undefined} : setup;
 const LIM = {[USES]: 255, [HEAT]: 1 << 20, [EXTRA]: 1 << 16, [FACTOR]: 1 << 16, [BONUS]: 1 << 16, [STRB]: 1 << 16, [DIRT]: 255, [PT]: 255, [STT]: 255, [LT]: 255,
   [CUSED]: 255, [TUSED]: 255, [FP]: 1 << 16, [CFP]: 1 << 16, [FPB]: 1 << 16, [SCORE]: 0x7fffffff};
@@ -49,7 +50,7 @@ function setField(s, f, v) {
   overflow(FIELD_NAME[f] || String(f));
 }
 
-const OP = {STANCE: 1, SCORE: 2, FACTOR: 3, EXTRA: 4, BONUS: 5, STRB: 6, USES: 7, DRAW: 8, EXCH: 9, INSERT: 10, FP: 11, FPSUB: 12, HOLD: 13, GROW_ACT: 14, HERBAL: 15,
+const OP = {STANCE: 1, SCORE: 2, FACTOR: 3, EXTRA: 4, BONUS: 5, STRB: 6, USES: 7, DRAW: 8, EXCH: 9, INSERT: 10, FP: 11, FPSUB: 12, HOLD: 13, GROW_ACT: 14, HERBAL: 15, HOLD_THIS: 16, IF_SKIP: 17,
   BEGIN_CARD: 20, END_CARD: 21, BEGIN_DRINK: 22, AFTER_CARD: 23, MAYBE_END: 24, END_TURN: 25};
 export const OP_NAMES = Object.fromEntries(Object.entries(OP).map(([k, v]) => [v, k]));
 const BRANCHING = new Set([OP.DRAW, OP.EXCH, OP.HERBAL]);
@@ -70,7 +71,7 @@ const isId = (e, name) => e?.t === 'id' && e.name === name;
 const IGNORED = new Set(['enthusiasmExtensionTurns', 'genki', 'fixedGenki', 'stamina', 'fixedStamina', 'halfCostTurns', 'doubleCostTurns', 'costReduction',
   'costIncrease', 'nullifyCostCards', 'nullifyCostActiveCards', 'cost', 'nullifyGenkiTurns', 'doubleBuffCostTurns',
   'g.cost', 'g.typedCost', 'g.genki', 'g.fullPowerCharge', 'g.halfCostTurns']);
-const OUT_OF_SCOPE_CALLS = {holdSelectedUpto: '保留（最大 n 枚）', holdThisCard: '保留（この札）', moveRandomToHand: '乱数で札を選ぶ効果',
+const OUT_OF_SCOPE_CALLS = {holdSelectedUpto: '保留（最大 n 枚）', moveRandomToHand: '乱数で札を選ぶ効果',
   removeRandom: '乱数で札を選ぶ効果', useRandomCardFree: '乱数で選んだ札を使う効果', addRandomUpgradedSSRCardToHand: '乱数で札を選ぶ効果'};
 
 const directStaminaCost = card => (card.cost || []).some(x => x.kind === 'action' && x.op === '-=' && x.lhs === 'stamina' && x.rhs?.t === 'num' && x.rhs.v > 0);
@@ -261,6 +262,8 @@ export function createHekaton(data, setup, options = {}) {
       case 'id':
         if (e.name === 'all') return true;
         if (e.name === 'active' || e.name === 'mental' || e.name === 'trouble') return c.type === e.name;
+        if (e.name === 'pIdol') return c.sourceType === 'pIdol';
+        if (e.name === 'T' || e.name === 'N' || e.name === 'R' || e.name === 'SR' || e.name === 'SSR' || e.name === 'L') return c.rarity === e.name;
         if (e.name === 'this') return loc === 'used';
         if (e.name === 'hand' || e.name === 'deck' || e.name === 'held' || e.name === 'removed') return loc === e.name;
         if (e.name === 'discarded') return loc === 'discard';
@@ -275,9 +278,77 @@ export function createHekaton(data, setup, options = {}) {
     unsupported('札の対象 ' + JSON.stringify(e));
   }
 
+  const pendingCountConds = [];
+  let hasInlineCond = false;
+  function compileCond(e) {
+    if (!e) return null;
+    if (e.t === 'id') {
+      if (e.name === 'isStrength') return {kind: 'isStrength'};
+      if (e.name === 'isPreservation') return {kind: 'isPreservation'};
+      if (e.name === 'isFullPower') return {kind: 'isFullPower'};
+      return null;
+    }
+    if (e.t === 'bin') {
+      if ((e.op === '==' || e.op === '!=') && isId(e.a, 'stance') && e.b?.t === 'id') {
+        const st = STANCES.indexOf(e.b.name);
+        if (st >= 0) return {kind: e.op === '==' ? 'stanceEq' : 'stanceNe', v: st};
+      }
+      if (e.op === '>=' && e.b?.t === 'num' && Number.isInteger(e.b.v) && e.b.v >= -0x80000000 && e.b.v <= 0x7fffffff) {
+        const v = e.b.v;
+        if (isId(e.a, 'preservationTimes')) return {kind: 'preservationTimesGe', v};
+        if (isId(e.a, 'strengthTimes')) return {kind: 'strengthTimesGe', v};
+        if (isId(e.a, 'stanceChangedTimes')) return {kind: 'stanceChangedTimesGe', v};
+        if (isId(e.a, 'fullPowerCharge')) return {kind: 'fullPowerChargeGe', v};
+        if (e.a?.t === 'call' && e.a.name === 'countCards' && !e.a.args?.length && e.a.target) {
+          const cond = {kind: 'countCardsGe', masks: null, v, _target: e.a.target};
+          pendingCountConds.push(cond);
+          return cond;
+        }
+      }
+    }
+    return null;
+  }
+  function evalCond(c, st, fp, pT, sT, s) {
+    switch (c.kind) {
+      case 'isStrength': return isStr(st);
+      case 'isPreservation': return isPres(st) || st === NON;
+      case 'isFullPower': return st === FULL;
+      case 'stanceNotNone': return st !== NOST;
+      case 'stanceEq': return st === c.v;
+      case 'stanceNe': return st !== c.v;
+      case 'preservationTimesGe': return pT >= c.v;
+      case 'strengthTimesGe': return sT >= c.v;
+      case 'stanceChangedTimesGe': return pT + sT >= c.v;
+      case 'fullPowerChargeGe': return fp >= c.v;
+      case 'countCardsGe': {
+        const [mHand, mDisc, mRem, mHeld, mDeck] = c.masks;
+        let n = 0;
+        if (mHand || mDisc || mRem) {
+          for (let ty = 0; ty < types.length; ty++) {
+            const bit = 1 << ty;
+            if (mHand & bit) n += cnt(s, HAND, ty);
+            if (mDisc & bit) n += cnt(s, DISC, ty);
+            if (mRem & bit) n += cnt(s, REM, ty);
+          }
+        }
+        if (mHeld) {
+          const h0 = s[HELD] & 255, h1 = (s[HELD] >>> 8) & 255;
+          if (h0 && (mHeld & (1 << (h0 - 1)))) n++;
+          if (h1 && (mHeld & (1 << (h1 - 1)))) n++;
+        }
+        if (mDeck) {
+          for (const [ty, k] of tables.contentCounts(s[DECK])) if (mDeck & (1 << ty)) n += k;
+        }
+        return n >= c.v;
+      }
+    }
+    throw Error('未対応の条件: ' + c.kind);
+  }
+  const cleanCond = c => c.kind === 'countCardsGe' ? {kind: c.kind, masks: c.masks, v: c.v} : c;
+
   const holdTarget = [];
   let growsActive = false;
-  function compileItems(items, ctx, where, out, drinkId = null) {
+  function compileItems(items, ctx, where, out, drinkId = null, nested = false) {
     for (const x of items || []) {
       if (x.kind === 'action') {
         if (x.op === 'call') {
@@ -295,8 +366,13 @@ export function createHekaton(data, setup, options = {}) {
               continue;
             }
             case 'holdSelected':
-              if (ctx !== 'drink' || out.length !== 1) unsupported('保留（ドリンクの最初の行動でない。' + where + '）');
+              if (nested || ctx !== 'drink' || out.length !== 1) unsupported('保留（ドリンクの最初の行動でない。' + where + '）');
               out.push([OP.HOLD]); holdTarget.push(x.target); continue;
+            case 'holdThisCard':
+              if (ctx !== 'card') unsupported('保留（この札：札以外の効果。' + where + '）');
+              hasInlineCond = true;
+              out.push([OP.HOLD_THIS]);
+              continue;
             case 'drawCard': out.push([OP.DRAW, x.args.length ? num(x.args[0], where) : 1]); continue;
             case 'exchangeHand': out.push([OP.EXCH]); continue;
             case 'addCardToDeck': {
@@ -338,6 +414,18 @@ export function createHekaton(data, setup, options = {}) {
           const v = x.body.reduce((a, y) => a + (y.lhs === 'g.score' ? y.rhs.v : 0), 0);
           if (v) { out.push([OP.GROW_ACT, v]); growsActive = true; }
           continue;
+        }
+        if (!x.target && !x.filter && x.cond && !Object.keys(x.mods ?? {}).length) {
+          const cond = compileCond(x.cond);
+          if (cond) {
+            const sub = [];
+            compileItems(x.body, ctx, where, sub, drinkId, true);
+            if (sub.length) {
+              hasInlineCond = true;
+              out.push([OP.IF_SKIP, cond, sub.length], ...sub);
+            }
+            continue;
+          }
         }
         unsupported('入れ子の効果（' + where + '）');
       } else unsupported('項目 ' + x.kind + '（' + where + '）');
@@ -405,6 +493,12 @@ export function createHekaton(data, setup, options = {}) {
         uMeta.push({kind: 'fullPowerChargeGe', v: 5});
         return s => s[FP] >= 5;
       }
+      const cond = compileCond(e);
+      if (cond) {
+        hasInlineCond = true;
+        uMeta.push(cond);
+        return s => evalCond(cond, s[ST], s[FP], s[PT], s[STT], s);
+      }
       unsupported('使える条件 ' + JSON.stringify(e) + '（' + card.name + '）');
     });
     usableMeta[ty] = uMeta;
@@ -419,6 +513,14 @@ export function createHekaton(data, setup, options = {}) {
     return prog;
   });
   for (let ty = 0; ty < types.length; ty++) buildType(ty);
+  const ZONES_FOR_COUNT = ['hand', 'discard', 'removed', 'held', 'deck'];
+  for (const c of pendingCountConds) {
+    c.masks = ZONES_FOR_COUNT.map(loc => {
+      let mask = 0;
+      for (let ty = 0; ty < types.length; ty++) if (matchTarget(c._target, ty, loc)) mask |= 1 << ty;
+      return mask;
+    });
+  }
   const hasHoldTwo = holdTwo.some(Boolean);
   const addedTypes = types.length - pileTypes.size;
   if (hasHoldTwo && (growsActive || addedTypes > 1 || (growthRecord && addedTypes))) {
@@ -542,6 +644,12 @@ export function createHekaton(data, setup, options = {}) {
   const stats = {branchContinue: 0, multiCand: 0, hifFired: 0,
     get ops() { const o = {}; for (let i = 0; i < opCount.length; i++) if (opCount[i]) o[i] = opCount[i]; return o; },
     get cards() { return toObj(cardCount, k => k); }, get drinks() { return toObj(drinkCount, k => k); }};
+  function pushHeld(s, ty) {
+    let a = s[HELD] & 255, b = (s[HELD] >>> 8) & 255;
+    const v = ty + 1;
+    if (!a) a = v; else if (!b) b = v; else { addCnt(s, DISC, a - 1, 1); a = b; b = v; }
+    s[HELD] = (s[HELD] & ~0xffff) | a | (b << 8);
+  }
   function step(s, op, ctx) {
     opCount[op[0]]++;
     switch (op[0]) {
@@ -583,13 +691,12 @@ export function createHekaton(data, setup, options = {}) {
           if (sel.from === 'discard') addCnt(s, DISC, sel.ty, -1);
           else if (sel.from === 'hand') addCnt(s, HAND, sel.ty, -1);
           else s[DECK] = tables.hold(s[DECK], sel.ty);
-          let a = s[HELD] & 255, b = (s[HELD] >>> 8) & 255;
-          const v = sel.ty + 1;
-          if (!a) a = v; else if (!b) b = v; else { addCnt(s, DISC, a - 1, 1); a = b; b = v; }
-          s[HELD] = (s[HELD] & ~0xffff) | a | (b << 8);
+          pushHeld(s, sel.ty);
         }
         return null;
       }
+      case OP.HOLD_THIS: ctx.holdThis = true; return null;
+      case OP.IF_SKIP: return evalCond(op[1], ctx.snapSt, ctx.snapFp, ctx.snapPt, ctx.snapStt, s) ? null : {skip: op[2]};
       case OP.GROW_ACT: {
         const g = gact(s) + op[1]; if (g > GACT_MAX) overflow('アクティブの札の成長');
         s[HELD] = (s[HELD] & 0xffff) | (g << GACT_SHIFT); return null;
@@ -603,16 +710,22 @@ export function createHekaton(data, setup, options = {}) {
         const ty = op[1];
         addCnt(s, HAND, ty, -1); setField(s, USES, s[USES] - 1); setField(s, FP, s[FP] - fpCost[ty]);
         ctx.ty = ty; ctx.sTimes = types[ty].gt + (growthRecord?.ty === ty ? growthDelta(s) : 0);
+        ctx.snapSt = s[ST]; ctx.snapFp = s[FP]; ctx.snapPt = s[PT]; ctx.snapStt = s[STT]; ctx.holdThis = false;
         return null;
       }
       case OP.END_CARD: {
         const ty = op[1];
-        ctx.ty = -1; ctx.sTimes = 0;
+        const holdThis = ctx.holdThis;
+        ctx.ty = -1; ctx.sTimes = 0; ctx.holdThis = false;
         setField(s, CUSED, s[CUSED] + 1); setField(s, TUSED, s[TUSED] + 1);
-        addCnt(s, op[2] ? REM : DISC, ty, 1);
+        if (holdThis) pushHeld(s, ty);
+        else addCnt(s, op[2] ? REM : DISC, ty, 1);
         return null;
       }
-      case OP.BEGIN_DRINK: ctx.ty = -1; ctx.sTimes = 0; return null;
+      case OP.BEGIN_DRINK:
+        ctx.ty = -1; ctx.sTimes = 0;
+        ctx.snapSt = s[ST]; ctx.snapFp = s[FP]; ctx.snapPt = s[PT]; ctx.snapStt = s[STT]; ctx.holdThis = false;
+        return null;
       case OP.AFTER_CARD: {
         const ty = op[1]; let ins = null;
         for (const i of recOrder) {
@@ -657,11 +770,13 @@ export function createHekaton(data, setup, options = {}) {
   }
   function run(s0, prog, sel = null) {
     const done = [];
-    let ops = prog, pc = 0; const ctx0 = {ty: -1, sTimes: 0, sel};
+    let ops = prog, pc = 0;
+    const ctx0 = {ty: -1, sTimes: 0, sel, snapSt: s0[ST], snapFp: s0[FP], snapPt: s0[PT], snapStt: s0[STT], holdThis: false};
     for (;;) {
       if (pc >= ops.length) { done.push([ONE, s0]); return done; }
       const r = step(s0, ops[pc], ctx0);
       if (r === null) { pc++; continue; }
+      if (r.skip) { pc += 1 + r.skip; continue; }
       if (r.insert) { ops = ops.slice(0, pc + 1).concat(r.insert, ops.slice(pc + 1)); pc++; continue; }
       if (r.branches.length === 1 && r.branches[0][0] === ONE) { s0 = r.branches[0][1]; pc++; continue; }
       const many = r.branches.length > 1;
@@ -678,6 +793,7 @@ export function createHekaton(data, setup, options = {}) {
       if (w.branched) stats.branchContinue++;
       const r = step(w.s, op, w.ctx);
       if (r === null) { w.pc++; work.push(w); continue; }
+      if (r.skip) { w.pc += 1 + r.skip; work.push(w); continue; }
       if (r.insert) { w.ops = w.ops.slice(0, w.pc + 1).concat(r.insert, w.ops.slice(w.pc + 1)); w.pc++; work.push(w); continue; }
       const many = r.branches.length > 1;
       for (const [p, t] of r.branches) work.push({p: qmul(w.p, p), s: t, ops: w.ops, pc: w.pc + 1, ctx: {...w.ctx}, branched: w.branched || many});
@@ -864,6 +980,7 @@ export function createHekaton(data, setup, options = {}) {
     }
     return {KW, PW, pack, unpack};
   }
+  const exportProg = prog => prog.map(op => op[0] === OP.IF_SKIP ? [op[0], cleanCond(op[1]), op[2]] : op);
   function exportSpec(keyFields, useWords) {
     return {
       requiredCapabilities: [
@@ -871,6 +988,7 @@ export function createHekaton(data, setup, options = {}) {
         ...(entertainer ? [ENTERTAINER_CAPABILITY] : []),
         ...(hasConditionalAnomaly ? [CONDITIONAL_ANOMALY_CAPABILITY] : []),
         ...(hasHoldTwo ? [HOLD_TWO_CAPABILITY] : []),
+        ...(hasInlineCond ? [INLINE_COND_CAPABILITY] : []),
         ...(drinkIds.includes(13) ? ['herbal-drink'] : []),
       ],
       cap,
@@ -888,11 +1006,11 @@ export function createHekaton(data, setup, options = {}) {
         fpStartGrowth: t.card.startGrowth?.fullPowerCharge ?? 0,
         fpCost: fpCost[ty],
         holdTwo: holdTwo[ty],
-        usable: usableMeta[ty],
-        prog: cardProg[ty],
+        usable: usableMeta[ty].map(cleanCond),
+        prog: exportProg(cardProg[ty]),
       })),
       drinkIds,
-      drinkProgs: drinkProg,
+      drinkProgs: drinkProg.map(exportProg),
       holdMatch: holdMatchT,
       recs: recs.map((r, i) => ({
         path: r.path,

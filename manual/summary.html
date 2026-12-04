@@ -3,143 +3,524 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Solitaire Lab 概要</title>
+<title>概要ガイド | Solitaire Lab</title>
+<meta name="description" content="Solitaire Lab の機能・3ステップの使い方・計算の前提をまとめた概要ガイド（はじめての方へ）。">
 <style>
-  :root { --bg: #e9ebf0; --panel: #fff; --ink: #1b1f2a; --sub: #4c5466; --line: #dfe2ea; --acc: #d6336c; --acc2: #fde8ef;
-    --str: #e5484d; --pres: #3b7ddd; --leis: #2f9e6b; --ok: #18794e; --okbg: #e1f5ea; --warn: #9a5b00; --warnbg: #fff2d4; }
-  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #101217; --panel: #1e212a; --ink: #eceef3; --sub: #b4bac8; --line: #323644; --acc: #ff6b9a; --acc2: #44203a; --okbg: #163a28; --warnbg: #3d300f; } }
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f6fa;
+    --panel: #ffffff;
+    --panel-alt: #f8f9fc;
+    --ink: #1a1f2c;
+    --sub: #525b70;
+    --line: #dfe4ee;
+    --acc: #c92a63;
+    --acc-hover: #ad2154;
+    --acc-soft: #fdebf2;
+    --ok: #166f47;
+    --ok-soft: #e5f6ed;
+    --warn: #8a4f00;
+    --warn-soft: #fff4dc;
+    --str: #d93f44;
+    --pres: #2f6fd1;
+    --leis: #248a5b;
+    --shadow: 0 2px 12px rgba(20, 28, 45, .06);
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #10131a;
+      --panel: #191d27;
+      --panel-alt: #212634;
+      --ink: #eef1f7;
+      --sub: #adb5c7;
+      --line: #2e3445;
+      --acc: #ff6b9d;
+      --acc-hover: #ff85ae;
+      --acc-soft: #3a1f31;
+      --ok: #5dd89d;
+      --ok-soft: #153326;
+      --warn: #f4c15d;
+      --warn-soft: #362a10;
+      --shadow: 0 2px 16px rgba(0, 0, 0, .35);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #10131a;
+    --panel: #191d27;
+    --panel-alt: #212634;
+    --ink: #eef1f7;
+    --sub: #adb5c7;
+    --line: #2e3445;
+    --acc: #ff6b9d;
+    --acc-hover: #ff85ae;
+    --acc-soft: #3a1f31;
+    --ok: #5dd89d;
+    --ok-soft: #153326;
+    --warn: #f4c15d;
+    --warn-soft: #362a10;
+    --shadow: 0 2px 16px rgba(0, 0, 0, .35);
+  }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 16px/1.6 system-ui, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif; }
-  .deck { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
-  .slide { display: none; width: 1280px; height: 720px; background: var(--panel); border-radius: 14px; box-shadow: 0 6px 30px rgba(0,0,0,.15);
-    padding: 44px 56px 40px; position: relative; overflow: hidden; transform-origin: center center; flex-direction: column; }
-  .slide.on { display: flex; }
-  .slide h1 { font-size: 46px; margin: 0 0 8px; letter-spacing: .02em; }
-  .slide h2 { font-size: 30px; margin: 0 0 18px; padding-bottom: 10px; border-bottom: 3px solid var(--acc); display: flex; align-items: baseline; gap: 14px; }
-  .slide h2 .no { font-size: 16px; color: var(--acc); font-weight: 800; }
-  .body { flex: 1; display: flex; gap: 32px; min-height: 0; }
-  .txt { flex: 0 0 420px; font-size: 18px; }
-  .txt.wide { flex: 1; }
-  .txt ol, .txt ul { margin: 0; padding-left: 1.3em; } .txt li { margin: 6px 0; }
-  .txt b { color: var(--acc); } .txt > :last-child, .txt li:last-child { margin-bottom: 0; }
-  .pic { flex: 1; min-width: 0; display: flex; align-items: flex-start; justify-content: center; }
-  .pic img { max-width: 100%; max-height: 550px; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.08); object-fit: contain; }
-  .col { flex-direction: column; } .col .pic img { max-height: 470px; }
-  .pic.three { gap: 14px; align-items: flex-start; } .pic.three figure { margin: 0; flex: 1; text-align: center; } .pic.three img { max-height: 330px; max-width: 100%; } .pic.three figcaption { font-weight: 700; color: var(--acc); margin-top: 4px; }
-  .tip { background: var(--acc2); border-radius: 8px; padding: 8px 12px; margin-top: 12px; font-size: 15px; }
-  .warn { background: var(--warnbg); color: var(--warn); border-radius: 8px; padding: 8px 12px; margin-top: 12px; font-size: 15px; }
-  kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 6px; font-size: 14px; background: var(--bg); }
-  table { border-collapse: collapse; font-size: 16px; width: 100%; } td, th { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; } th { color: var(--sub); white-space: nowrap; }
-  .chip { display: inline-block; border-radius: 6px; padding: 0 8px; color: #fff; font-weight: 700; font-size: 14px; }
-  .s1 { background: var(--str); } .s2 { background: var(--pres); } .s3 { background: var(--leis); }
-  .cover { justify-content: center; background: linear-gradient(135deg, var(--panel) 55%, var(--acc2)); }
-  .cover .sub { font-size: 22px; color: var(--sub); }
-  .cover .ver { margin-top: 40px; color: var(--sub); }
-  .toc { columns: 2; font-size: 18px; } .toc a { color: var(--ink); text-decoration: none; } .toc a:hover { color: var(--acc); }
-  .foot { position: absolute; bottom: 14px; right: 24px; font-size: 13px; color: var(--sub); }
-  .nav { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; background: var(--panel); border-radius: 22px; padding: 4px 8px; box-shadow: 0 2px 10px rgba(0,0,0,.15); z-index: 5; }
-  .nav button { border: none; background: none; font: inherit; color: var(--ink); padding: 4px 12px; border-radius: 16px; cursor: pointer; }
-  .nav button:hover { background: var(--acc2); }
-  #count { font-variant-numeric: tabular-nums; min-width: 4.5em; text-align: center; }
-  @media print { .nav { display: none; } .deck { position: static; display: block; } .slide { display: flex !important; transform: none !important; box-shadow: none; page-break-after: always; margin: 0 auto; }
-    @page { size: 1280px 720px; margin: 0; } html, body { background: #fff; } }
+  html { scroll-behavior: smooth; scroll-padding-top: calc(var(--topbar-h, 74px) + 12px); }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.75 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+    overflow-wrap: anywhere;
+  }
+  a { color: var(--acc); text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+  a:hover { color: var(--acc-hover); }
+  :where(a, button, summary, [tabindex]):focus-visible {
+    outline: 3px solid var(--acc);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  .skip-link {
+    position: absolute;
+    left: -9999px;
+    top: 8px;
+    background: var(--acc);
+    color: #fff;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-weight: 700;
+    text-decoration: none;
+    z-index: 100;
+  }
+  .skip-link:focus { left: 12px; }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: color-mix(in srgb, var(--panel) 92%, transparent);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  .topbar-inner {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 10px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-weight: 800;
+    font-size: 18px;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .badge {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--acc-soft);
+    color: var(--acc);
+  }
+  .top-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .top-nav a, .theme-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 6px 13px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--ink);
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .top-nav a:hover, .theme-btn:hover { border-color: var(--acc); color: var(--acc); }
+  .top-nav a.current { background: var(--acc-soft); border-color: transparent; color: var(--acc); }
+  .top-nav a.primary { background: var(--acc); border-color: var(--acc); color: #fff; }
+  .top-nav a.primary:hover { background: var(--acc-hover); border-color: var(--acc-hover); color: #fff; }
+  main { max-width: 1080px; margin: 0 auto; padding: 28px 20px 64px; }
+  .hero {
+    background: linear-gradient(135deg, var(--panel) 58%, var(--acc-soft));
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    padding: 40px 36px;
+    box-shadow: var(--shadow);
+    margin-bottom: 32px;
+  }
+  .hero-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; font-size: 14px; color: var(--sub); }
+  .hero h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.25; margin: 0 0 12px; letter-spacing: .01em; }
+  .hero p { font-size: 17px; color: var(--sub); margin: 0 0 22px; max-width: 720px; }
+  .hero-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 10px 20px;
+    border-radius: 10px;
+    font-weight: 700;
+    font-size: 15px;
+    text-decoration: none;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--ink);
+  }
+  .btn:hover { border-color: var(--acc); color: var(--acc); }
+  .btn.primary { background: var(--acc); border-color: var(--acc); color: #fff; }
+  .btn.primary:hover { background: var(--acc-hover); border-color: var(--acc-hover); color: #fff; }
+  section {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 28px 30px;
+    box-shadow: var(--shadow);
+    margin-bottom: 24px;
+  }
+  section h2 {
+    font-size: 22px;
+    margin: 0 0 18px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .sec-no {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--acc-soft);
+    color: var(--acc);
+    font-size: 14px;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+  .split { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .split > *, .steps > *, .feature-grid > * { min-width: 0; }
+  .feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 14px; }
+  .card {
+    background: var(--panel-alt);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .card h3 { font-size: 16px; margin: 0 0 6px; color: var(--ink); }
+  .card p { font-size: 14px; color: var(--sub); margin: 0; }
+  .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+  .step-card {
+    background: var(--panel-alt);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .step-head { display: flex; align-items: center; gap: 8px; }
+  .step-num {
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    background: var(--acc);
+    color: #fff;
+    font-weight: 800;
+    font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .step-card h3 { margin: 0; font-size: 16px; }
+  .step-card p { margin: 0; font-size: 14px; color: var(--sub); flex: 1; }
+  figure { margin: 0; }
+  .shot-btn {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--panel);
+    cursor: zoom-in;
+  }
+  .shot-btn img { display: block; width: 100%; height: auto; }
+  figcaption { font-size: 13px; color: var(--sub); margin-top: 6px; text-align: center; }
+  ul.clean { margin: 0; padding-left: 1.3em; }
+  ul.clean li { margin: 8px 0; }
+  .callout {
+    border-radius: 10px;
+    padding: 12px 16px;
+    margin-top: 16px;
+    font-size: 14.5px;
+    border-left: 4px solid var(--acc);
+    background: var(--acc-soft);
+  }
+  .callout.ok { border-left-color: var(--ok); background: var(--ok-soft); }
+  .callout.warn { border-left-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+  footer {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 0 20px 40px;
+    color: var(--sub);
+    font-size: 13.5px;
+    text-align: center;
+  }
+  dialog.lightbox {
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--panel);
+    color: var(--ink);
+    max-width: min(94vw, 1180px);
+    max-height: 92vh;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, .45);
+  }
+  dialog.lightbox::backdrop { background: rgba(10, 14, 24, .72); backdrop-filter: blur(2px); }
+  .lb-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .lb-cap { font-size: 14px; font-weight: 600; }
+  .lb-close {
+    min-width: 34px;
+    min-height: 34px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel-alt);
+    color: var(--ink);
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .lb-body { padding: 14px; overflow: auto; max-height: calc(92vh - 56px); text-align: center; }
+  .lb-body img { max-width: 100%; height: auto; border-radius: 8px; }
+  @media (max-width: 860px) {
+    .split, .steps { grid-template-columns: minmax(0, 1fr); }
+    .hero { padding: 28px 22px; }
+    section { padding: 22px 18px; }
+  }
+  @media (max-width: 720px) {
+    html { scroll-padding-top: calc(var(--topbar-h, 128px) + 12px); }
+  }
+  @media (max-width: 520px) {
+    html { scroll-padding-top: calc(var(--topbar-h, 156px) + 12px); }
+    .topbar-inner { padding: 8px 12px; gap: 8px; }
+    .brand { font-size: 16px; gap: 6px; }
+    .top-nav { gap: 6px; }
+    .top-nav a, .theme-btn { min-height: 34px; padding: 5px 10px; font-size: 13px; }
+    main { padding: 18px 12px 48px; }
+    .hero { padding: 20px 14px; }
+    section { padding: 18px 14px; }
+  }
+  @media print {
+    .topbar, .hero-actions, dialog { display: none !important; }
+    body { background: #fff; color: #000; }
+    section, .hero { box-shadow: none; break-inside: avoid; }
+  }
 </style>
 </head>
 <body>
-<div class="deck" id="deck">
+<a class="skip-link" href="#main">本文へ移動</a>
 
-<section class="slide cover">
-  <h1>Solitaire Lab</h1>
-  <div class="sub">学園アイドルマスターの「ソリティア」で、<br>どの順番で札を使えば目標点に届きやすいかを教えてくれるツールです。</div>
-  <div class="ver">概要 ・ 版 1.24.0 ・ くわしい使い方は「詳細マニュアル」をご覧ください</div>
-</section>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="../">Solitaire Lab <span class="badge">概要ガイド</span></a>
+    <nav class="top-nav" aria-label="ガイドの切り替え">
+      <a class="current" href="summary.html" aria-current="page">概要</a>
+      <a href="index.html">詳細マニュアル</a>
+      <a class="primary" href="../">ツールを開く</a>
+      <button type="button" class="theme-btn" id="themeBtn" aria-pressed="false">ダーク切替</button>
+    </nav>
+  </div>
+</header>
 
-<section class="slide">
-  <h2><span class="no">1</span>このツールでできること</h2>
-  <div class="body"><div class="txt">
-    <ul>
-      <li>ゲームの画面と同じように手札や山札を入れると、<b>次に使う札</b>を教えてくれます。</li>
-      <li>目標点に届く確率と、使うドリンクの本数の目安も表示します。HIF の1回目の試験では「ドリンクを温存する」にチェックを入れると、ドリンクを残す手順を出します。</li>
-      <li>目標点に届いた後も点を伸ばしたいときは「点数を伸ばす」にチェックを入れます。</li>
-      <li>札を使ったあとは、引いた札を選ぶだけで、続けて次の手を案内します。</li>
-      <li>すべての手順を一覧表で確認することもできます。</li>
-      <li>インストールは不要です。ブラウザで開くだけで使え、データはお使いのブラウザの中だけで扱います。</li>
+<main id="main">
+  <div class="hero">
+    <div class="hero-meta">
+      <span class="badge">版 1.25.0</span>
+      <span>インストール不要・ブラウザ完結・非公式ファンツール</span>
+    </div>
+    <h1>Solitaire Lab はじめてガイド</h1>
+    <p>学園アイドルマスター（学マス）の「ソリティア」で、手札・山札・ドリンクから<strong>目標スコアに届く確率が最も高い手順</strong>を厳密に計算し、引いた札に合わせて1手ずつ案内します。</p>
+    <div class="hero-actions">
+      <a class="btn primary" href="../">Solitaire Lab を開く</a>
+      <a class="btn" href="index.html">詳細マニュアルを読む</a>
+    </div>
+  </div>
+
+  <section aria-labelledby="sec-what">
+    <h2 id="sec-what"><span class="sec-no">1</span>このツールでできること</h2>
+    <div class="split">
+      <div class="feature-grid">
+        <article class="card">
+          <h3>確率を厳密に計算</h3>
+          <p>山札の引きの確率を正確に扱い、達成率・消費ドリンク本数・手数の見込みを算出します。</p>
+        </article>
+        <article class="card">
+          <h3>WebAssembly で高速動作</h3>
+          <p>主要なアノマリー局面はブラウザ内蔵の高速エンジンで計算。未対応局面も自動で従来エンジンへ切り替わります。</p>
+        </article>
+        <article class="card">
+          <h3>目的に合わせた3モード</h3>
+          <p>通常の「達成率最大」、HIF 1回目向けの「ドリンクを温存する（95%比較付き）」、HIF 2回目向けの「点数を伸ばす」に対応しています。</p>
+        </article>
+        <article class="card">
+          <h3>1手ずつのプレイ案内</h3>
+          <p>札を使ったあと、実際に引いた札を選ぶだけで、その引きに応じた次の一手を続けて案内します。</p>
+        </article>
+      </div>
+      <figure>
+        <button type="button" class="shot-btn" data-zoom="img/09-answer.webp" data-caption="計算結果の画面：次の一手・達成率・消費ドリンクと手数の見込みが表示されます">
+          <img src="img/09-answer.webp" alt="Solitaire Lab の計算結果画面" width="1280" height="720">
+        </button>
+        <figcaption>クリックで画像を拡大できます</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section aria-labelledby="sec-steps">
+    <h2 id="sec-steps"><span class="sec-no">2</span>使い方は 3 ステップ</h2>
+    <div class="steps">
+      <article class="step-card">
+        <div class="step-head"><span class="step-num">1</span><h3>デッキを登録</h3></div>
+        <p>「デッキ」画面で札・ドリンク・Pアイテムを登録します。名前の一部や略称（例：エンテイ、ドル宣）でも検索できます。</p>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/01-deck.webp" data-caption="ステップ1：デッキ画面で札・ドリンク・Pアイテムを登録">
+            <img src="img/01-deck.webp" alt="デッキ登録の画面" loading="lazy" width="1800" height="1125">
+          </button>
+        </figure>
+      </article>
+      <article class="step-card">
+        <div class="step-head"><span class="step-num">2</span><h3>局面を入力</h3></div>
+        <p>指針・行動回数・目標点（試験途中なら「いまのスコア」も）・所持ドリンクを入力し、札を手札や捨て札へ振り分けます。</p>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/07-turn-input.webp" data-caption="ステップ2：ソリティア画面で指針や数値、札の位置を入力">
+            <img src="img/07-turn-input.webp" alt="局面入力の画面" loading="lazy" width="1800" height="1125">
+          </button>
+        </figure>
+      </article>
+      <article class="step-card">
+        <div class="step-head"><span class="step-num">3</span><h3>計算して進める</h3></div>
+        <p>「計算する」で次の一手を確認。ゲームで札を使ったら「ゲームで使ったら押す →」を押し、引いた札を選びます。</p>
+        <figure>
+          <button type="button" class="shot-btn" data-zoom="img/11-draw.webp" data-caption="ステップ3：実際に引いた札を選ぶと、続けて次の一手が案内されます">
+            <img src="img/11-draw.webp" alt="引いた札を選ぶプレイ案内画面" loading="lazy" width="630" height="995">
+          </button>
+        </figure>
+      </article>
+    </div>
+  </section>
+
+  <section aria-labelledby="sec-useful">
+    <h2 id="sec-useful"><span class="sec-no">3</span>実践で役立つ機能</h2>
+    <div class="split">
+      <div>
+        <ul class="clean">
+          <li><strong>全手順の一覧表と CSV 書き出し</strong>：引きの分岐ごとの手順を最初から最後まで確認でき、必要な列を選んで Excel 向けの CSV に保存できます。</li>
+          <li><strong>ドリンクの使いどころ比較</strong>：温存モードでは「何手目に何を飲むか」「飲まない場合の達成率」「95%で良ければの温存案」を並べて比べられます。</li>
+          <li><strong>届かないときの原因チェック</strong>：達成率 0% と確定したときは、1手目で取れる点や使えない札の理由を表示して入力ミスを見つけやすくします。</li>
+          <li><strong>途中から計算・次のターンへ</strong>：全身全霊などで大きく引いたあとから再計算すると計算が軽くなります。ターン終了時の状態から次ターンの入力も作れます。</li>
+          <li><strong>計算の続き・入力ヒント</strong>：制限時間内に終わらなかった計算は「続きから計算する」で再開でき、各欄の「?」で入力内容を確認できます。</li>
+        </ul>
+      </div>
+      <figure>
+        <button type="button" class="shot-btn" data-zoom="img/13-steps.webp" data-caption="全手順の一覧表：分岐ごとの手順やスコア推移を一覧・CSV出力できます">
+          <img src="img/13-steps.webp" alt="全手順の一覧表画面" loading="lazy" width="1800" height="607">
+        </button>
+        <figcaption>全手順の一覧表（クリックで拡大）</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section aria-labelledby="sec-notes">
+    <h2 id="sec-notes"><span class="sec-no">4</span>計算の前提とご利用にあたって</h2>
+    <ul class="clean">
+      <li><strong>完全ローカル動作</strong>：PC の Chrome・Edge などで <a href="https://nomot-69.github.io/solitaire-lab/">公開ページ</a> を開くだけで使えます。計算もデッキの保存もお使いのブラウザ内だけで完結し、外部へ送信されません。</li>
+      <li><strong>計算範囲</strong>：ソリティアを行う<strong>1ターン内</strong>を対象とします。体力・元気の増減、全力状態への自動移行、ターンをまたぐ効果は計算対象外です。全力値は入力値をもとに計算します。ターン開始時の効果は発動後の値を初期条件として入力してください。</li>
+      <li><strong>データと精度</strong>：カード・ドリンク等のデータは <a href="https://github.com/gakumas-tools/gakumas-tools" target="_blank" rel="noopener">gakumas-tools</a> を利用しています。一部カードは実機との挙動照合が未完了のため、実際のゲームと異なる場合があります。</li>
+      <li><strong>不具合報告・ご意見</strong>：X の <a href="https://x.com/satosi_kubo/status/2119049241457004711" target="_blank" rel="noopener">@satosi_kubo の紹介投稿へのリプライ</a>（必要に応じて DM）までお知らせください。「ヘルプ ▾ → 答えがおかしい？ 報告用の情報をコピー」の文面を添えると確認がスムーズです。匿名のご意見は <a href="https://marshmallow-qa.com/a4q2vyysr5enxfg" target="_blank" rel="noopener">マシュマロ</a> へ。</li>
     </ul>
-  </div><div class="pic"><img src="img/09-answer.webp" alt="計算結果の画面"></div></div>
-</section>
+    <div class="callout ok">
+      くわしい操作方法・条件入力・設定の使い方は <a href="index.html"><strong>詳細マニュアル</strong></a> をご覧ください（ページ内検索 <kbd>Ctrl+F</kbd> にも対応しています）。
+    </div>
+    <div class="callout warn">
+      本ツールはファンによる個人制作の非公式ツール（非営利）です。『学園アイドルマスター』の権利者および gakumas-tools とは関係がなく、公認を受けたものではありません。画像の権利はゲームの権利者に帰属します。
+    </div>
+  </section>
+</main>
 
-<section class="slide">
-  <h2><span class="no">2</span>使い方（3ステップ）</h2>
-  <div class="body col"><div class="txt wide">
-    <table>
-      <tr><th>① デッキを登録</th><td>自分のデッキの札・ドリンク・P アイテムを登録します。札は名前の一部や略称（エンテイ、ドル宣など）で探せます。</td></tr>
-      <tr><th>② 局面を入力</th><td>ゲームの画面を見ながら、指針・行動回数・目標点（試験の途中なら、いまのスコアも）・持っているドリンクなどを入れ、札を手札や捨て札に振り分けます。</td></tr>
-      <tr><th>③ 計算して進める</th><td>「計算する」を押すと次の手が出ます。ゲームで札を使ったら「ゲームで使ったら押す →」を押し、引いた札を選びます。</td></tr>
-    </table>
-  </div><div class="pic three">
-    <figure><img src="img/01-deck.webp" alt="デッキ"><figcaption>① デッキを登録</figcaption></figure>
-    <figure><img src="img/07-turn-input.webp" alt="局面"><figcaption>② 局面を入力</figcaption></figure>
-    <figure><img src="img/11-draw.webp" alt="プレイ"><figcaption>③ 計算して進める</figcaption></figure>
-  </div></div>
-</section>
+<footer>
+  Solitaire Lab 概要ガイド ・ 版 1.25.0
+</footer>
 
-<section class="slide">
-  <h2><span class="no">3</span>便利な機能</h2>
-  <div class="body"><div class="txt">
-    <ul>
-      <li><b>全手順の一覧表</b>：引いた札の出方ごとの手順を、最初から終わりまで見られます。見たい列を選べて、Excel で開けるファイルにも保存できます。</li>
-      <li><b>夏夜の火力</b>：夏夜に咲く思い出の効果で入った点を表示します。</li>
-      <li><b>途中から計算</b>：全身全霊などで札を引いたあとから計算し直すと、計算が速くなります。</li>
-      <li><b>計算の続き</b>：時間内に終わらなかった計算を、続きから再開できます。</li>
-      <li><b>次のターンへ</b>：ターンの終わりの状態から、次のターンの入力を作れます。</li>
-      <li><b>入力の手助け</b>：欄の横の「?」に説明。P アイテム・HIF・全力値の欄は、要るときだけ出ます。</li>
-    </ul>
-  </div><div class="pic"><img src="img/13-steps.webp" alt="手順の一覧表"></div></div>
-</section>
+<dialog class="lightbox" id="lightbox" aria-labelledby="lbCap">
+  <div class="lb-head">
+    <span class="lb-cap" id="lbCap"></span>
+    <button type="button" class="lb-close" id="lbClose" aria-label="閉じる">✕</button>
+  </div>
+  <div class="lb-body"><img id="lbImg" src="" alt=""></div>
+</dialog>
 
-<section class="slide">
-  <h2><span class="no">4</span>はじめかた</h2>
-  <div class="body"><div class="txt wide">
-    <ol>
-      <li>ブラウザ（PC の Chrome・Edge など）で <b>https://nomot-69.github.io/solitaire-lab/</b> を開きます。インストールは要りません。</li>
-      <li>Solitaire Lab の画面が表示されます。ブックマークしておくと便利です。</li>
-    </ol>
-    <div class="tip">ヒント：計算はすべて、使っている PC のブラウザの中で行います。入力したデッキや局面は、そのブラウザの中だけに保存され、どこにも送られません。</div>
-  </div></div>
-</section>
-
-<section class="slide">
-  <h2><span class="no">5</span>ご利用にあたって</h2>
-  <div class="body"><div class="txt wide">
-    <ul>
-      <li>このツールは、ファンが個人で作った非公式のものです。ゲームの運営とは関係ありません。営利目的ではありません。</li>
-      <li>計算するのは、ソリティアを行う1ターンの中だけです。体力・元気は計算に入れていません。全力値は、入力した値をもとに計算します（試作・未検証）。</li>
-      <li>不具合・ご意見は、X の <a href="https://x.com/satosi_kubo/status/2119049241457004711" target="_blank" rel="noopener">@satosi_kubo の紹介の投稿</a>へのリプライでお知らせください（必要なときは DM でも）（「ヘルプ ▾ → 答えがおかしい？ 報告用の情報をコピー」の文も貼ってください）。匿名でのちょっとしたご意見は <a href="https://marshmallow-qa.com/a4q2vyysr5enxfg" target="_blank" rel="noopener">マシュマロ</a> へ。</li>
-      <li>cm燕のように全力を絡める場合について：このツールは1ターンだけのソリティアを想定しているため、全力の効果と、ターンをまたぐ効果（ソリティアのターンに発動するものは除く）は計算に入れていません。オバドラループを含めた計算はできません。オバドラを含む1ターンのソリティアは計算できます。</li>
-      <li>札の効果は、公開されているデータをもとにしています。一部の札は、実際のゲームと違う動きをする可能性があります。</li>
-      <li>札などのデータは gakumas-tools を利用しています。画像の権利はゲームの権利者にあります。</li>
-    </ul>
-    <div class="tip">くわしい操作方法は、画面の右上の「ヘルプ ▾」→「使い方」（詳細マニュアル）をご覧ください。</div>
-  </div></div>
-</section>
-
-</div>
-<div class="nav"><button id="prev" title="前へ（←）">◀ 前へ</button><span id="count"></span><button id="next" title="次へ（→）">次へ ▶</button><button id="tocb" title="はじめへ">はじめ</button></div>
 <script>
-  const slides = [...document.querySelectorAll('.slide')];
-  slides.forEach((s, i) => { if (!s.querySelector('.foot')) s.insertAdjacentHTML('beforeend', `<div class="foot">Solitaire Lab 概要 ・ ${i + 1} / ${slides.length}</div>`); });
-  let cur = Math.min(slides.length, Math.max(1, Number(location.hash.slice(1)) || 1)) - 1;
-  const fit = () => { const k = Math.min(innerWidth / 1320, (innerHeight - 56) / 760); slides.forEach(s => s.style.transform = `scale(${Math.min(k, 1.6)})`); };
-  const show = i => { cur = Math.max(0, Math.min(slides.length - 1, i)); slides.forEach((s, j) => s.classList.toggle('on', j === cur));
-    document.getElementById('count').textContent = `${cur + 1} / ${slides.length}`; history.replaceState(null, '', '#' + (cur + 1)); };
-  document.getElementById('prev').onclick = () => show(cur - 1);
-  document.getElementById('next').onclick = () => show(cur + 1);
-  document.getElementById('tocb').onclick = () => show(0);
-  addEventListener('keydown', e => { if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { show(cur + 1); e.preventDefault(); } if (['ArrowLeft', 'PageUp'].includes(e.key)) { show(cur - 1); e.preventDefault(); } if (e.key === 'Home') show(0); if (e.key === 'End') show(slides.length - 1); });
-  document.getElementById('deck').addEventListener('click', e => { if (e.target.closest('a,button,img')) return; e.clientX > innerWidth / 2 ? show(cur + 1) : show(cur - 1); });
-  document.querySelectorAll('.toc a').forEach(a => a.onclick = e => { e.preventDefault(); e.stopPropagation(); show(Number(a.getAttribute('href').slice(1)) - 1); });
-  addEventListener('hashchange', () => show((Number(location.hash.slice(1)) || 1) - 1));
-  addEventListener('resize', fit); fit(); show(cur);
+  const root = document.documentElement;
+  const topbar = document.querySelector('.topbar');
+  const syncTopbarHeight = () => {
+    if (!topbar) return;
+    root.style.setProperty('--topbar-h', Math.ceil(topbar.getBoundingClientRect().height) + 'px');
+  };
+  syncTopbarHeight();
+  addEventListener('resize', syncTopbarHeight, { passive: true });
+  if (topbar && typeof ResizeObserver === 'function') new ResizeObserver(syncTopbarHeight).observe(topbar);
+
+  const THEME_KEY = 'sol-manual-theme';
+  const readTheme = () => { try { return localStorage.getItem(THEME_KEY); } catch { return null; } };
+  const writeTheme = mode => { try { localStorage.setItem(THEME_KEY, mode); } catch {} };
+  const themeBtn = document.getElementById('themeBtn');
+  const mediaDark = matchMedia('(prefers-color-scheme: dark)');
+  const applyTheme = mode => {
+    if (mode === 'dark' || mode === 'light') root.dataset.theme = mode;
+    else delete root.dataset.theme;
+    const isDark = mode === 'dark' || (!mode && mediaDark.matches);
+    themeBtn.setAttribute('aria-pressed', String(isDark));
+    themeBtn.textContent = isDark ? 'ライト切替' : 'ダーク切替';
+  };
+  applyTheme(readTheme());
+  themeBtn.addEventListener('click', () => {
+    const isDark = themeBtn.getAttribute('aria-pressed') === 'true';
+    const next = isDark ? 'light' : 'dark';
+    writeTheme(next);
+    applyTheme(next);
+  });
+
+  const dlg = document.getElementById('lightbox');
+  const lbImg = document.getElementById('lbImg');
+  const lbCap = document.getElementById('lbCap');
+  document.querySelectorAll('.shot-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      lbImg.src = btn.dataset.zoom;
+      lbImg.alt = btn.querySelector('img')?.alt || '';
+      lbCap.textContent = btn.dataset.caption || lbImg.alt;
+      dlg.showModal();
+    });
+  });
+  document.getElementById('lbClose').addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 </script>
 </body>
 </html>

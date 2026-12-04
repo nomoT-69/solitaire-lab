@@ -1,13 +1,13 @@
-import {eotOf} from './steps.js?v=1.24.0';
-import {D} from './data.js?v=1.24.0';
-import {S, save, deck, STANCES} from './store.js?v=1.24.0';
-import {h, pic, fmt, toast, qtip} from './ui.js?v=1.24.0';
-import {RUN, startRun, cancelRun, lastBudget, betterThan, resumeRun, canResume, phaseSig, loopProblems} from './run.js?v=1.24.0';
-import {validate, entries, zoneOf, growthAssumed} from './phase.js?v=1.24.0';
-import {STATUS, orderText, critText} from './result.js?v=1.24.0';
-import {turnEnd, canExpand, expandSolve, noDrinkRunning} from './solver.js?v=1.24.0';
-import {buildNextPhase, playPath} from './nextturn.js?v=1.24.0';
-import {copyReport} from './report.js?v=1.24.0';
+import {eotOf} from './steps.js?v=1.25.0';
+import {D} from './data.js?v=1.25.0';
+import {S, save, deck, STANCES} from './store.js?v=1.25.0';
+import {h, pic, fmt, toast, qtip} from './ui.js?v=1.25.0';
+import {RUN, startRun, cancelRun, lastBudget, betterThan, resumeRun, canResume, phaseSig, loopProblems} from './run.js?v=1.25.0';
+import {validate, entries, zoneOf, growthAssumed} from './phase.js?v=1.25.0';
+import {STATUS, orderText, critText} from './result.js?v=1.25.0';
+import {turnEnd, canExpand, expandSolve, noDrinkRunning} from './solver.js?v=1.25.0';
+import {buildNextPhase, playPath} from './nextturn.js?v=1.25.0';
+import {copyReport} from './report.js?v=1.25.0';
 
 const EXTRA_NAME = {ev: '期待最終点', floor: '最低最終点'};
 const num1 = x => x === null || x === undefined ? '—' : (Math.round(x * 10) / 10).toLocaleString('ja-JP');

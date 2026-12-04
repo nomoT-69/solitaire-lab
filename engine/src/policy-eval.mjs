@@ -1,4 +1,4 @@
-import {ZERO,ONE,R,add,mul,str,toNum,cmp} from './rational.mjs?v=1.24.0';
+import {ZERO,ONE,R,add,mul,str,toNum,cmp} from './rational.mjs?v=1.25.0';
 export function evalPolicyExact(model,policy){
   const memo=new Map();
   function walk(s,id){
