@@ -1,14 +1,14 @@
-import {openRestore, importAnswer} from './restore.js?v=1.24.0';
-import {loadAll, D, syncCustomCards, CONTACT} from './data.js?v=1.24.0';
-import {S, save, deck, restoreTrees, useSlot} from './store.js?v=1.24.0';
-import {h, closePop, popover} from './ui.js?v=1.24.0';
-import {copyReport} from './report.js?v=1.24.0';
-import {renderDeck} from './deck.js?v=1.24.0';
-import {renderTurn} from './turn.js?v=1.24.0';
-import {renderSettings} from './settings.js?v=1.24.0';
-import {renderCredits} from './credits.js?v=1.24.0';
-import {renderCardSettings} from './cardsettings.js?v=1.24.0';
-import {setRerender} from './run.js?v=1.24.0';
+import {openRestore, importAnswer} from './restore.js?v=1.25.0';
+import {loadAll, D, syncCustomCards, CONTACT} from './data.js?v=1.25.0';
+import {S, save, deck, restoreTrees, useSlot} from './store.js?v=1.25.0';
+import {h, closePop, popover} from './ui.js?v=1.25.0';
+import {copyReport} from './report.js?v=1.25.0';
+import {renderDeck} from './deck.js?v=1.25.0';
+import {renderTurn} from './turn.js?v=1.25.0';
+import {renderSettings} from './settings.js?v=1.25.0';
+import {renderCredits} from './credits.js?v=1.25.0';
+import {renderCardSettings} from './cardsettings.js?v=1.25.0';
+import {setRerender} from './run.js?v=1.25.0';
 
 const MAIN = [['turn', 'ソリティア', renderTurn], ['deck', 'デッキ', renderDeck]];
 const SUB = [['cards', '札の設定', renderCardSettings], ['settings', '設定', renderSettings], ['credits', 'クレジット', renderCredits]];
