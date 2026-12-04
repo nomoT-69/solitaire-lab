@@ -1,4 +1,4 @@
-import {lifeOn, LIFE_TIMES} from './data.js?v=1.25.0';
+import {lifeOn, LIFE_TIMES} from './data.js?v=1.25.1';
 export function buildSetup({deck, phase, cards, items}) {
   const P = phase, p = P.params;
   const all = [...deck.cards, ...P.extra];

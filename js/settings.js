@@ -1,8 +1,8 @@
-import {D} from './data.js?v=1.25.0';
-import {S, save, replaceAll, defaultSettings, exportData} from './store.js?v=1.25.0';
-import {h, sel, num, toast} from './ui.js?v=1.25.0';
-import {orderText, critText} from './result.js?v=1.25.0';
-import {copyReport} from './report.js?v=1.25.0';
+import {D} from './data.js?v=1.25.1';
+import {S, save, replaceAll, defaultSettings, exportData} from './store.js?v=1.25.1';
+import {h, sel, num, toast} from './ui.js?v=1.25.1';
+import {orderText, critText} from './result.js?v=1.25.1';
+import {copyReport} from './report.js?v=1.25.1';
 
 const ORDERS = ['dpa', 'dap', 'pda', 'pad', 'adp', 'apd'];
 

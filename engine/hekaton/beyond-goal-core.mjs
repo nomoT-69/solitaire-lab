@@ -1,7 +1,7 @@
-import {tecnaiModel} from '../talos/tomahawk.mjs?v=1.25.0';
-import {evalPolicyExact} from '../src/policy-eval.mjs?v=1.25.0';
-import {ZERO, R, add, mul, parse, str, toNum} from '../src/rational.mjs?v=1.25.0';
-import {materialize} from './lex-policy.mjs?v=1.25.0';
+import {tecnaiModel} from '../talos/tomahawk.mjs?v=1.25.1';
+import {evalPolicyExact} from '../src/policy-eval.mjs?v=1.25.1';
+import {ZERO, R, add, mul, parse, str, toNum} from '../src/rational.mjs?v=1.25.1';
+import {materialize} from './lex-policy.mjs?v=1.25.1';
 
 export function finishBeyondGoal(data, setup, target, result, {maxOps = 24, legacyOrder = false, solver = 'Hekaton Rust', start, tick}) {
   const {best, policyPlan, stats} = result;

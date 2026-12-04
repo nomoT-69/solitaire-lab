@@ -1,8 +1,8 @@
-import {D} from './data.js?v=1.25.0';
-import {compileWasmFromUrl, createWasmLoader} from '../engine/hekaton/wasm-bridge.mjs?v=1.25.0';
-import {isFrontierObjective, isMaxOnlyLex} from '../engine/hekaton/spec.mjs?v=1.25.0';
+import {D} from './data.js?v=1.25.1';
+import {compileWasmFromUrl, createWasmLoader} from '../engine/hekaton/wasm-bridge.mjs?v=1.25.1';
+import {isFrontierObjective, isMaxOnlyLex} from '../engine/hekaton/spec.mjs?v=1.25.1';
 
-const WASM_URL = new URL('../engine/hekaton/hekaton.wasm?v=1.25.0', import.meta.url);
+const WASM_URL = new URL('../engine/hekaton/hekaton.wasm?v=1.25.1', import.meta.url);
 const wasmLoader = createWasmLoader(() => compileWasmFromUrl(WASM_URL));
 function getWasmModule(maxMs) {
   if (globalThis.PC_MODE) return Promise.resolve(null);
@@ -28,7 +28,7 @@ class PcWorker {
   terminate() { if (this.dead) return; this.dead = true; this.chain.then(() => { this.es?.close(); if (this.id) fetch(PC_BASE() + '__pc/kill?id=' + this.id, {method: 'POST'}); }); }
 }
 const PC_BASE = () => '/';
-const mkWorker = () => globalThis.PC_MODE ? new PcWorker() : new Worker(new URL('./worker.js?v=1.25.0', import.meta.url), {type: 'module'});
+const mkWorker = () => globalThis.PC_MODE ? new PcWorker() : new Worker(new URL('./worker.js?v=1.25.1', import.meta.url), {type: 'module'});
 
 let worker = null, seq = 0, H = null, resumable = false, followable = false, partial = false, expandCb = new Map(), expandSeq = 0;
 export function startSolve({setup, target, opts, calcSettings, follow = null}, handlers) {

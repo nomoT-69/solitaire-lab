@@ -1,6 +1,6 @@
-import {parseExpr, parseSequence} from '../talos/dsl.mjs?v=1.25.0';
-import {cardVariant, sharedAbilityItem} from '../talos/data.mjs?v=1.25.0';
-import {createTables, ONE, q, qadd, qmul} from './tables.mjs?v=1.25.0';
+import {parseExpr, parseSequence} from '../talos/dsl.mjs?v=1.25.1';
+import {cardVariant, sharedAbilityItem} from '../talos/data.mjs?v=1.25.1';
+import {createTables, ONE, q, qadd, qmul} from './tables.mjs?v=1.25.1';
 
 export const MAX_TYPES = 16, MAX_COUNT = 15, MAX_DRINKS = 4, MAX_RECS = 8, MAX_REC_L = 15;
 const HAND = 0, DISC = 2, REM = 4;
