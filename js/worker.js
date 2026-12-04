@@ -4,7 +4,6 @@ import * as S from '../engine/talos/settings.mjs?v=1.24.0';
 import * as Q from '../engine/src/rational.mjs?v=1.24.0';
 import * as V from '../engine/src/policy-eval.mjs?v=1.24.0';
 import * as I from '../engine/talos/inspect.mjs?v=1.24.0';
-import * as LP from '../engine/talos/loop.mjs?v=1.24.0';
 import {createWasmSession, tryWasmBeyondGoal, tryWasmFrontier, tryWasmLexPolicy, tryWasmNoDrink} from '../engine/hekaton/wasm-bridge.mjs?v=1.24.0';
 import {isFrontierObjective, isMaxOnlyLex} from '../engine/hekaton/spec.mjs?v=1.24.0';
 
@@ -36,7 +35,6 @@ const dropJob = () => { try { J?.job?.dispose?.(); } catch {} try { if (F && F.j
 const MAX_HEAP_MIB = 3000;
 const CAPS = [20000, 100000];
 const MAX_EST_MIB = 2400;
-const LOOP_CAPS = [20000, 50000];
 const dataKey = m => JSON.stringify([m.calcSettings || null, m.csv.skillCards.length]);
 const followKey = (m, o) => JSON.stringify([m.calcSettings || null, m.csv.skillCards.length, o.criterion, o.order, o.extras]);
 const critOf = o => ({...(o.criterion === 'max' ? {criterion: 'max'} : {alpha: ALPHA[o.criterion], ...(o.both ? {alsoMax: true} : {})}), playOnLost: o.playOnLost !== false, playOnLostDrinks: !String(o.order || '').startsWith('d')});
@@ -203,36 +201,8 @@ self.onmessage = e => {
     const data = dataFor(m.csv, m.calcSettings);
     post('progress', {stage: '局面を作成中', ms: Date.now() - t0});
     const o = m.opts;
-    const model = o.loopTab ? null : T.tecnaiModel(data, m.setup, m.target);
+    const model = T.tecnaiModel(data, m.setup, m.target);
     const base = {order: o.order.split(''), extras: o.extras, maxMs: o.maxMs, maxStates: o.maxStates, maxHeapMiB: o.maxHeapMiB ?? MAX_HEAP_MIB, maxEstMiB: 'maxEstMiB' in o ? o.maxEstMiB : MAX_EST_MIB, caps: o.caps || CAPS};
-    if (o.loopTab) {
-      dropJob(); F = null;
-      post('progress', {stage: '計算中（ループ込み）', ms: Date.now() - t0});
-      let mView = null, mLoop = null;
-      const poster = interimPoster(post, t0, (snap, ms, full) => {
-        const mv = mLoop || (mView ||= T.tecnaiModel(data, m.setup, m.target));
-        const u = summarize1(mv, snap.result || {}, {...o, criterion: 'max'}, ms, full && ms > 15000);
-        if (full && ms <= 15000) u.treeSkipped = true;
-        u.loop = {interim: true, phase: snap.phase, p: snap.p ?? null, pMean: snap.pMean ?? null, exactShare: snap.exactShare ?? null, source: snap.source, stage: snap.stage, stageMax: null};
-        const pv = snap.p ?? snap.pMean;
-        if (u.best && pv != null) u.best = {...u.best, pNum: pv, pText: pct(pv) + (snap.p == null ? '（平均）' : ' 以上')};
-        u.solver = 'ループ込み・' + (snap.phase || '途中'); return u;
-      });
-      const r = LP.solveLoopTab(data, m.setup, m.target, {maxMs: o.maxMs, maxEstMiB: base.maxEstMiB, caps: o.caps || LOOP_CAPS, ...(o.loopDebug || {}), lib: {tecnaiModel: (...a) => { const mm = T.tecnaiModel(...a); mLoop ||= mm; return mm; }, solveAegis: A.solveAegis}, onUpdate: snap => { if (snap?.result?.best) poster(snap); }});
-      let out, extractError = null;
-      try { if (o.debugThrowExtract) throw Error('EXTRACT_NO_MATCH（試験用にわざと落とした）'); out = summarize1(r.model, r.result || {}, {...o, criterion: 'max'}, Date.now() - t0, true); }
-      catch (e) { extractError = String(e.message || e); out = summarize1(r.model, {...(r.result || {}), extract: undefined}, {...o, criterion: 'max'}, Date.now() - t0, true); }
-      if (extractError) out.extractError = extractError;
-      let plan = null; try { plan = LP.loopTabPlan(r); } catch {}
-      out.loop = {p: r.p, noAnswer: !!r.noAnswer, lowerBoundOnly: r.lowerBoundOnly ?? null, pMean: r.pMean ?? null, randomShare: r.randomShare ?? null, exactShare: r.exactShare, source: r.source, stage: r.stage, stageMax: r.stageMax, first: r.first, second: r.second, ms: r.ms,
-        plan: plan && {solitaireScore: plan.end.solitaire ?? plan.end.score - (plan.loop?.value || 0), loopScore: plan.end.loopBranch ?? plan.loop?.value ?? 0, loopMean: plan.loop?.value ?? null, total: plan.end.score, plan: plan.loop?.plan ?? 0, planKind: plan.loop?.planKind ?? 'exact', planName: (x => x ? loopPlanLabel(x.name).replace(/^ループの回し方：|で回す$/g, '') : null)(plan.solitaire.find(x => /^ループ：/.test(x.name || ''))),
-          turns: (plan.loop?.turns || []).map(t => ({turn: t.turn, trial: t.trial, hand: t.hand || [], actions: (t.actions || []).map(a => ({name: a.name, score: a.score || 0})), score: t.score})), random: !!plan.loop?.random}};
-      if (out.best) out.best = {...out.best, pNum: r.p, pText: r.noAnswer ? pct(r.p) + ' 以上（時間が足りず、手順を探せていません）' : pct(r.p) + (r.exactShare < 1 || r.randomShare > 0 ? ' 以上' : '')};
-      out.notes = (r.notes || []).slice(); out.resumable = false; out.canFollow = false;
-      post('result', {result: out});
-      post('table', {rows: null, note: 'ループ込みの計算では、比較表は作りません'});
-      return;
-    }
     if (o.beyondGoal) {
       dropJob(); F = null;
       post('progress', {stage: '計算中（点数を伸ばす）', ms: Date.now() - t0});

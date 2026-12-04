@@ -8,12 +8,12 @@ import {renderTurn} from './turn.js?v=1.24.0';
 import {renderSettings} from './settings.js?v=1.24.0';
 import {renderCredits} from './credits.js?v=1.24.0';
 import {renderCardSettings} from './cardsettings.js?v=1.24.0';
-import {setRerender, RUN, cancelRun} from './run.js?v=1.24.0';
+import {setRerender} from './run.js?v=1.24.0';
 
-const MAIN = [['turn', 'ソリティア', renderTurn], ['loop', 'ループ込み（試作）', (root, rr) => renderTurn(root, rr, {loop: true})], ['deck', 'デッキ', renderDeck]];
+const MAIN = [['turn', 'ソリティア', renderTurn], ['deck', 'デッキ', renderDeck]];
 const SUB = [['cards', '札の設定', renderCardSettings], ['settings', '設定', renderSettings], ['credits', 'クレジット', renderCredits]];
 const TABS = [...MAIN, ...SUB];
-const OLD = {phase: 'turn', result: 'turn', play: 'turn'};
+const OLD = {phase: 'turn', result: 'turn', play: 'turn', loop: 'turn'};
 const app = document.getElementById('app');
 
 const THEME_KEY = 'aegis.theme';
@@ -42,12 +42,12 @@ function render() {
   closePop();
   const y = window.scrollY;
   if (OLD[S.ui.tab]) S.ui.tab = OLD[S.ui.tab];
-  const tab = TABS.find(t => t[0] === S.ui.tab) || (deck() ? TABS[0] : TABS[2]);
-  if (tab[0] === 'turn' || tab[0] === 'loop') useSlot(tab[0] === 'loop' ? 'loop' : 'normal');
+  const tab = TABS.find(t => t[0] === S.ui.tab) || (deck() ? TABS[0] : TABS[1]);
+  if (tab[0] === 'turn') useSlot('normal');
   const dk = deck();
   document.body.dataset.stance = S.phase?.params?.stance || 'preservation';
   const main = h('main', {class: 'page-' + tab[0]});
-  const go = k => { const sl = x => x === 'loop' ? 'loop' : x === 'turn' ? 'normal' : null; if (RUN.status === 'running' && sl(k) && sl(k) !== (S.ui.slot || 'normal')) { if (!confirm('計算中です。タブを切り替えると計算をやめます。よいですか？')) return; cancelRun(); } S.ui.tab = k; save(); render(); window.scrollTo(0, 0); };
+  const go = k => { S.ui.tab = k; save(); render(); window.scrollTo(0, 0); };
   const isDark = curTheme() === 'dark';
   app.replaceChildren(
     h('header', {}, h('div.brand', {title: '計算のしくみ：Aegis（Tecnai＋Javelin＋Tomahawk）'}, h('span.brand-bar', {'aria-hidden': 'true'}), 'Solitaire Lab'),
