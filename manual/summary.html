@@ -62,13 +62,14 @@
     --shadow: 0 2px 16px rgba(0, 0, 0, .35);
   }
   * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
+  html { scroll-behavior: smooth; scroll-padding-top: calc(var(--topbar-h, 74px) + 12px); }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
   body {
     margin: 0;
     background: var(--bg);
     color: var(--ink);
     font: 16px/1.75 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+    overflow-wrap: anywhere;
   }
   a { color: var(--acc); text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
   a:hover { color: var(--acc-hover); }
@@ -208,7 +209,8 @@
     flex-shrink: 0;
   }
   .split { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 24px; align-items: start; }
-  .feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+  .split > *, .steps > *, .feature-grid > * { min-width: 0; }
+  .feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 14px; }
   .card {
     background: var(--panel-alt);
     border: 1px solid var(--line);
@@ -309,9 +311,22 @@
   .lb-body { padding: 14px; overflow: auto; max-height: calc(92vh - 56px); text-align: center; }
   .lb-body img { max-width: 100%; height: auto; border-radius: 8px; }
   @media (max-width: 860px) {
-    .split, .steps { grid-template-columns: 1fr; }
+    .split, .steps { grid-template-columns: minmax(0, 1fr); }
     .hero { padding: 28px 22px; }
     section { padding: 22px 18px; }
+  }
+  @media (max-width: 720px) {
+    html { scroll-padding-top: calc(var(--topbar-h, 128px) + 12px); }
+  }
+  @media (max-width: 520px) {
+    html { scroll-padding-top: calc(var(--topbar-h, 156px) + 12px); }
+    .topbar-inner { padding: 8px 12px; gap: 8px; }
+    .brand { font-size: 16px; gap: 6px; }
+    .top-nav { gap: 6px; }
+    .top-nav a, .theme-btn { min-height: 34px; padding: 5px 10px; font-size: 13px; }
+    main { padding: 18px 12px 48px; }
+    .hero { padding: 20px 14px; }
+    section { padding: 18px 14px; }
   }
   @media print {
     .topbar, .hero-actions, dialog { display: none !important; }
@@ -387,7 +402,7 @@
         <p>「デッキ」画面で札・ドリンク・Pアイテムを登録します。名前の一部や略称（例：エンテイ、ドル宣）でも検索できます。</p>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/01-deck.webp" data-caption="ステップ1：デッキ画面で札・ドリンク・Pアイテムを登録">
-            <img src="img/01-deck.webp" alt="デッキ登録の画面" loading="lazy">
+            <img src="img/01-deck.webp" alt="デッキ登録の画面" loading="lazy" width="1800" height="1125">
           </button>
         </figure>
       </article>
@@ -396,7 +411,7 @@
         <p>指針・行動回数・目標点（試験途中なら「いまのスコア」も）・所持ドリンクを入力し、札を手札や捨て札へ振り分けます。</p>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/07-turn-input.webp" data-caption="ステップ2：ソリティア画面で指針や数値、札の位置を入力">
-            <img src="img/07-turn-input.webp" alt="局面入力の画面" loading="lazy">
+            <img src="img/07-turn-input.webp" alt="局面入力の画面" loading="lazy" width="1800" height="1125">
           </button>
         </figure>
       </article>
@@ -405,7 +420,7 @@
         <p>「計算する」で次の一手を確認。ゲームで札を使ったら「ゲームで使ったら押す →」を押し、引いた札を選びます。</p>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/11-draw.webp" data-caption="ステップ3：実際に引いた札を選ぶと、続けて次の一手が案内されます">
-            <img src="img/11-draw.webp" alt="引いた札を選ぶプレイ案内画面" loading="lazy">
+            <img src="img/11-draw.webp" alt="引いた札を選ぶプレイ案内画面" loading="lazy" width="630" height="995">
           </button>
         </figure>
       </article>
@@ -426,7 +441,7 @@
       </div>
       <figure>
         <button type="button" class="shot-btn" data-zoom="img/13-steps.webp" data-caption="全手順の一覧表：分岐ごとの手順やスコア推移を一覧・CSV出力できます">
-          <img src="img/13-steps.webp" alt="全手順の一覧表画面" loading="lazy">
+          <img src="img/13-steps.webp" alt="全手順の一覧表画面" loading="lazy" width="1800" height="607">
         </button>
         <figcaption>全手順の一覧表（クリックで拡大）</figcaption>
       </figure>
@@ -464,6 +479,18 @@
 
 <script>
   const root = document.documentElement;
+  const topbar = document.querySelector('.topbar');
+  const syncTopbarHeight = () => {
+    if (!topbar) return;
+    root.style.setProperty('--topbar-h', Math.ceil(topbar.getBoundingClientRect().height) + 'px');
+  };
+  syncTopbarHeight();
+  addEventListener('resize', syncTopbarHeight, { passive: true });
+  if (topbar && typeof ResizeObserver === 'function') new ResizeObserver(syncTopbarHeight).observe(topbar);
+
+  const THEME_KEY = 'sol-manual-theme';
+  const readTheme = () => { try { return localStorage.getItem(THEME_KEY); } catch { return null; } };
+  const writeTheme = mode => { try { localStorage.setItem(THEME_KEY, mode); } catch {} };
   const themeBtn = document.getElementById('themeBtn');
   const mediaDark = matchMedia('(prefers-color-scheme: dark)');
   const applyTheme = mode => {
@@ -473,11 +500,11 @@
     themeBtn.setAttribute('aria-pressed', String(isDark));
     themeBtn.textContent = isDark ? 'ライト切替' : 'ダーク切替';
   };
-  applyTheme(localStorage.getItem('sol-manual-theme'));
+  applyTheme(readTheme());
   themeBtn.addEventListener('click', () => {
     const isDark = themeBtn.getAttribute('aria-pressed') === 'true';
     const next = isDark ? 'light' : 'dark';
-    localStorage.setItem('sol-manual-theme', next);
+    writeTheme(next);
     applyTheme(next);
   });
 

@@ -62,13 +62,14 @@
     --shadow: 0 2px 16px rgba(0, 0, 0, .35);
   }
   * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; scroll-padding-top: 74px; }
+  html { scroll-behavior: smooth; scroll-padding-top: calc(var(--topbar-h, 74px) + 12px); }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
   body {
     margin: 0;
     background: var(--bg);
     color: var(--ink);
     font: 15.5px/1.75 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+    overflow-wrap: anywhere;
   }
   a { color: var(--acc); text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
   a:hover { color: var(--acc-hover); }
@@ -209,13 +210,25 @@
     letter-spacing: .05em;
     margin: 30px 0 10px 4px;
   }
+  .layout > *, .split > * { min-width: 0; }
+  #main { position: relative; min-width: 0; }
   section.chapter {
+    position: relative;
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: var(--radius);
     padding: 24px 26px;
     box-shadow: var(--shadow);
     margin-bottom: 18px;
+  }
+  .legacy-anchor {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+    pointer-events: none;
   }
   section.chapter h2 {
     font-size: 20px;
@@ -338,14 +351,26 @@
   .lb-body { padding: 14px; overflow: auto; max-height: calc(92vh - 56px); text-align: center; }
   .lb-body img { max-width: 100%; height: auto; border-radius: 8px; }
   @media (max-width: 980px) {
-    .layout { grid-template-columns: 1fr; }
+    .layout { grid-template-columns: minmax(0, 1fr); }
     .sidebar { display: none; }
     .mobile-toc { display: block; }
   }
   @media (max-width: 720px) {
-    .split { grid-template-columns: 1fr; }
+    html { scroll-padding-top: calc(var(--topbar-h, 128px) + 12px); }
+    .split { grid-template-columns: minmax(0, 1fr); }
     section.chapter { padding: 20px 16px; }
     .hero { padding: 24px 18px; }
+  }
+  @media (max-width: 520px) {
+    html { scroll-padding-top: calc(var(--topbar-h, 156px) + 12px); }
+    .topbar-inner { padding: 8px 12px; gap: 8px; }
+    .brand { font-size: 16px; gap: 6px; }
+    .top-nav { gap: 6px; }
+    .top-nav a, .theme-btn { min-height: 34px; padding: 5px 10px; font-size: 13px; }
+    .layout { padding: 16px 12px 48px; gap: 18px; }
+    .hero { padding: 20px 14px; }
+    section.chapter { padding: 16px 14px; }
+    th { white-space: normal; }
   }
   @media print {
     .topbar, .sidebar, .mobile-toc, dialog { display: none !important; }
@@ -412,6 +437,7 @@
   </aside>
 
   <main id="main">
+    <span id="1" class="legacy-anchor" aria-hidden="true"></span><span id="2" class="legacy-anchor" aria-hidden="true"></span>
     <div class="hero">
       <div class="hero-meta">
         <span class="badge">版 1.25.0</span>
@@ -451,6 +477,7 @@
     <div class="part-label">はじめに</div>
 
     <section class="chapter" id="s1">
+      <span id="3" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">1</span>このツールについて</h2>
       <ul>
         <li>ゲーム画面と同じように手札・山札・指針・ドリンクなどを入力すると、<strong>次に使うべき札（またはドリンク）</strong>を計算して案内します。</li>
@@ -466,6 +493,7 @@
     </section>
 
     <section class="chapter" id="s2">
+      <span id="4" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">2</span>開き方とアップデート</h2>
       <ol>
         <li>ブラウザ（PC の Chrome・Edge 推奨）で <a href="https://nomot-69.github.io/solitaire-lab/">https://nomot-69.github.io/solitaire-lab/</a> を開きます。インストールは不要です。</li>
@@ -477,12 +505,13 @@
     </section>
 
     <section class="chapter" id="s3">
+      <span id="5" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">3</span>画面の構成</h2>
       <div class="stack">
         <p>画面上部のメニューからタブを切り替えます。ふだん使うのは「<strong>ソリティア</strong>」と「<strong>デッキ</strong>」の2つです。ソリティア画面では、<strong>左側に局面の入力</strong>、<strong>右側に計算結果とプレイ案内</strong>が表示されます。</p>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/07-turn-input.webp" data-caption="ソリティア画面の全体構成（左：局面入力、右：計算結果・案内）">
-            <img src="img/07-turn-input.webp" alt="ソリティア画面の全体レイアウト" loading="lazy">
+            <img src="img/07-turn-input.webp" alt="ソリティア画面の全体レイアウト" loading="lazy" width="1800" height="1125">
           </button>
           <figcaption>クリックで画像を拡大できます</figcaption>
         </figure>
@@ -492,6 +521,7 @@
     <div class="part-label">準備と入力</div>
 
     <section class="chapter" id="s4">
+      <span id="6" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">4</span>デッキを登録する</h2>
       <div class="split">
         <div>
@@ -506,13 +536,14 @@
         </div>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/01-deck.webp" data-caption="デッキ画面：カード・ドリンク・Pアイテムを検索して登録">
-            <img src="img/01-deck.webp" alt="デッキ登録画面" loading="lazy">
+            <img src="img/01-deck.webp" alt="デッキ登録画面" loading="lazy" width="1800" height="1125">
           </button>
         </figure>
       </div>
     </section>
 
     <section class="chapter" id="s5">
+      <span id="7" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">5</span>札の強化・カスタマイズ・HIF</h2>
       <div class="split">
         <div>
@@ -528,13 +559,14 @@
         </div>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/02-deck-edit.webp" data-caption="札の編集メニュー：強化・カスタマイズ・HIF・枚数変更">
-            <img src="img/02-deck-edit.webp" alt="札の編集メニュー画面" loading="lazy">
+            <img src="img/02-deck-edit.webp" alt="札の編集メニュー画面" loading="lazy" width="1800" height="1125">
           </button>
         </figure>
       </div>
     </section>
 
     <section class="chapter" id="s6">
+      <span id="8" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">6</span>試験の数値を入力する</h2>
       <div class="stack">
         <div class="table-wrap">
@@ -555,13 +587,14 @@
         </div>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/04-hud.webp" data-caption="試験の数値入力欄（指針・目標点・いまのスコア・熱意・試験倍率・所持ドリンク）">
-            <img src="img/04-hud.webp" alt="数値入力欄のスクリーンショット" loading="lazy">
+            <img src="img/04-hud.webp" alt="数値入力欄のスクリーンショット" loading="lazy" width="1455" height="996">
           </button>
         </figure>
       </div>
     </section>
 
     <section class="chapter" id="s7">
+      <span id="9" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">7</span>札を領域へ振り分ける</h2>
       <div class="split">
         <div>
@@ -582,13 +615,14 @@
         </div>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/05-card-menu.webp" data-caption="札の移動メニュー（領域の振り分け・強化や成長の調整）">
-            <img src="img/05-card-menu.webp" alt="札の移動メニュー画面" loading="lazy">
+            <img src="img/05-card-menu.webp" alt="札の移動メニュー画面" loading="lazy" width="1500" height="960">
           </button>
         </figure>
       </div>
     </section>
 
     <section class="chapter" id="s8">
+      <span id="10" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">8</span>全力値・継続効果・Pアイテム</h2>
       <div class="split">
         <div>
@@ -601,13 +635,14 @@
         </div>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/07-turn-input.webp" data-caption="全力値・継続効果・Pアイテムなど、必要な項目だけ自動で表示されます">
-            <img src="img/07-turn-input.webp" alt="その他条件の入力欄" loading="lazy">
+            <img src="img/07-turn-input.webp" alt="その他条件の入力欄" loading="lazy" width="1800" height="1125">
           </button>
         </figure>
       </div>
     </section>
 
     <section class="chapter" id="s9">
+      <span id="11" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">9</span>詳しい条件を入力する</h2>
       <div class="split">
         <div>
@@ -621,7 +656,7 @@
         </div>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/06-more.webp" data-caption="詳しい条件パネル：スコア上昇・ドリンク上限・指針変更回数など">
-            <img src="img/06-more.webp" alt="詳しい条件パネルの画面" loading="lazy">
+            <img src="img/06-more.webp" alt="詳しい条件パネルの画面" loading="lazy" width="1455" height="1272">
           </button>
         </figure>
       </div>
@@ -630,6 +665,7 @@
     <div class="part-label">最適化モード</div>
 
     <section class="chapter" id="s10">
+      <span id="12" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">10</span>ドリンクを温存する（HIF 1回目の試験）</h2>
       <div class="stack">
         <ul>
@@ -639,13 +675,14 @@
         </ul>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/17-lastexam.webp" data-caption="ドリンクを温存するモードと 95% 達成での温存案の表示">
-            <img src="img/17-lastexam.webp" alt="ドリンク温存モードの画面" loading="lazy">
+            <img src="img/17-lastexam.webp" alt="ドリンク温存モードの画面" loading="lazy" width="1455" height="956">
           </button>
         </figure>
       </div>
     </section>
 
     <section class="chapter" id="s11">
+      <span id="13" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">11</span>点数を伸ばす（HIF 2回目向け）</h2>
       <div class="split">
         <div>
@@ -658,7 +695,7 @@
         </div>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/18-beyond.webp" data-caption="点数を伸ばすモード：期待最終点・届いたときの平均点・最低最終点を表示">
-            <img src="img/18-beyond.webp" alt="点数を伸ばすモードの画面" loading="lazy">
+            <img src="img/18-beyond.webp" alt="点数を伸ばすモードの画面" loading="lazy" width="630" height="1233">
           </button>
         </figure>
       </div>
@@ -667,6 +704,7 @@
     <div class="part-label">計算とプレイ案内</div>
 
     <section class="chapter" id="s12">
+      <span id="14" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">12</span>計算を実行する</h2>
       <div class="split">
         <div>
@@ -680,13 +718,14 @@
         </div>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/08-running.webp" data-caption="計算中の画面：経過時間と途中経過が表示されます">
-            <img src="img/08-running.webp" alt="計算中の画面" loading="lazy">
+            <img src="img/08-running.webp" alt="計算中の画面" loading="lazy" width="630" height="597">
           </button>
         </figure>
       </div>
     </section>
 
     <section class="chapter" id="s13">
+      <span id="15" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">13</span>結果の読み方</h2>
       <div class="split">
         <div>
@@ -695,7 +734,7 @@
             <li><strong>達成率</strong>：目標スコアに届く正確な確率です。</li>
             <li><strong>ドリンク（使う）</strong>：この先で消費するドリンク本数の平均見込みです。</li>
             <li><strong>手数</strong>：この先で使う札・ドリンクの合計回数の平均見込みです。</li>
-            <li><strong>最善（確定）</strong>：すべての手順を調べ終え、これ以上良い手順がないと確定した状態です（未完時は「<strong>今のところの最善</strong>」）。</li>
+            <li><strong>最善（確定）</strong>：すべての手順を調べ終え、これ以上良い手順がないと確定した状態です（時間切れや操作数・状態数の上限で調べ切れなかった場合は「<strong>今のところの最善</strong>」と表示されます。区別と見方は <a href="#s18">「18. 計算が終わらないとき」</a> を参照）。</li>
           </ul>
           <h3>ドリンク比較と「届かない原因」の表示</h3>
           <ul>
@@ -706,13 +745,14 @@
         </div>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/09b-answer-panel.webp" data-caption="結果パネル：確定度・次の一手・達成率・ドリンク・手数を確認できます">
-            <img src="img/09b-answer-panel.webp" alt="計算結果パネルの画面" loading="lazy">
+            <img src="img/09b-answer-panel.webp" alt="計算結果パネルの画面" loading="lazy" width="630" height="1149">
           </button>
         </figure>
       </div>
     </section>
 
     <section class="chapter" id="s14">
+      <span id="16" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">14</span>結果を詳しく見る</h2>
       <div class="split">
         <div>
@@ -726,13 +766,14 @@
         </div>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/10-details.webp" data-caption="詳しい結果パネル：95/99/100% 比較表や最終スコアの内訳">
-            <img src="img/10-details.webp" alt="詳しい結果の表示画面" loading="lazy">
+            <img src="img/10-details.webp" alt="詳しい結果の表示画面" loading="lazy" width="630" height="1233">
           </button>
         </figure>
       </div>
     </section>
 
     <section class="chapter" id="s15">
+      <span id="17" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">15</span>ゲームを進めながら使う</h2>
       <div class="split">
         <div>
@@ -746,13 +787,14 @@
         </div>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/11-draw.webp" data-caption="プレイ案内画面：引いた札を選ぶと次の一手が更新されます">
-            <img src="img/11-draw.webp" alt="引いた札を選ぶプレイ画面" loading="lazy">
+            <img src="img/11-draw.webp" alt="引いた札を選ぶプレイ画面" loading="lazy" width="630" height="995">
           </button>
         </figure>
       </div>
     </section>
 
     <section class="chapter" id="s16">
+      <span id="18" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">16</span>全手順の一覧表・CSV</h2>
       <div class="stack">
         <p>「<strong>全手順の表（くわしく見たい人向け）</strong>」を押すと、手順の全体像を表形式で確認できます。</p>
@@ -763,13 +805,14 @@
         </ul>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/13-steps.webp" data-caption="全手順の一覧表：分岐ごとの手順確認と CSV 書き出しに対応">
-            <img src="img/13-steps.webp" alt="全手順の一覧表画面" loading="lazy">
+            <img src="img/13-steps.webp" alt="全手順の一覧表画面" loading="lazy" width="1800" height="607">
           </button>
         </figure>
       </div>
     </section>
 
     <section class="chapter" id="s17">
+      <span id="19" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">17</span>途中から・次のターンから計算する</h2>
       <div class="split">
         <div>
@@ -781,25 +824,27 @@
         </div>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/14-mid.webp" data-caption="途中から作成した入力画面">
-            <img src="img/14-mid.webp" alt="途中から局面を作成した画面" loading="lazy">
+            <img src="img/14-mid.webp" alt="途中から局面を作成した画面" loading="lazy" width="1800" height="775">
           </button>
         </figure>
       </div>
     </section>
 
     <section class="chapter" id="s18">
-      <h2><span class="ch-no">18</span>計算が終わらないとき</h2>
+      <span id="20" class="legacy-anchor" aria-hidden="true"></span>
+      <h2><span class="ch-no">18</span>計算が終わらないとき・上限に達したとき</h2>
       <ul>
-        <li>設定時間内にすべての手順を調べ切れなかったときは「<strong>今のところの最善</strong>」（時間内に見つかった中で最も良い手順）が表示されます。</li>
-        <li>「<strong>続きから計算する</strong>」を押すと、それまでの探索結果を引き継いで計算を再開できます。最後まで調べ終わると「<strong>最善（確定）</strong>」に変わります。</li>
-        <li>探索空間が大きい局面では、「ここから局面を作る」で数手進めた後から計算し直すか、「詳しい条件」でドリンク上限を設定すると大幅に軽くなります。</li>
+        <li><strong>時間切れで未完のとき</strong>：設定時間内にすべての手順を調べ切れなかった場合は「<strong>今のところの最善</strong>」（バッジにカーソルを合わせると「時間内に見つけた一番よい答えです」）が表示されます。「<strong>続きから計算する</strong>」を押すと、それまでの探索結果を引き継いで計算を再開でき、最後まで調べ終わると「<strong>最善（確定）</strong>」に変わります。</li>
+        <li><strong>操作数上限・状態数／メモリ上限に達したとき</strong>：1ターンの操作数上限や探索できる状態数・メモリの上限で調べる範囲を絞った場合も、画面のバッジは同じく「<strong>今のところの最善</strong>」と表示されます（カーソルを合わせると「調べる手や状態を絞った範囲での一番よい答えです」と表示され、時間切れと区別できます）。この場合は探索時間を延ばしても上限自体は変わらないため、「続きから計算する」が表示されない・時間を足しても変わらないことがあります。</li>
+        <li><strong>軽くして再計算する方法</strong>：探索空間が大きい局面や操作数上限に掛かる局面では、数手進めてから「ここから局面を作る」で残り手数を減らして計算し直すか、「詳しい条件」でドリンク上限を設定すると大幅に軽くなります。</li>
       </ul>
-      <div class="callout">計算途中で達成率 0% と表示されていても、届かないと確定したわけではありません。計算を続けることで達成手順が見つかることがあります。</div>
+      <div class="callout">時間切れや計算途中で達成率 0% と表示されていても、届かないと確定したわけではありません。計算を続けることで達成手順が見つかることがあります。</div>
     </section>
 
     <div class="part-label">設定・応用・困ったとき</div>
 
     <section class="chapter" id="s19">
+      <span id="21" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">19</span>設定とデータ引き継ぎ</h2>
       <div class="split">
         <div>
@@ -814,13 +859,14 @@
         </div>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/15-settings.webp" data-caption="設定画面：優先順・計算時間・データ書き出し／読み込み">
-            <img src="img/15-settings.webp" alt="設定画面" loading="lazy">
+            <img src="img/15-settings.webp" alt="設定画面" loading="lazy" width="1800" height="1125">
           </button>
         </figure>
       </div>
     </section>
 
     <section class="chapter" id="s20">
+      <span id="22" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">20</span>札の効果を追加・修正する</h2>
       <div class="split">
         <div>
@@ -836,13 +882,14 @@
         </div>
         <figure>
           <button type="button" class="shot-btn" data-zoom="img/16-cards.webp" data-caption="札の設定画面：自作カード追加・上書き・CSV更新・点検">
-            <img src="img/16-cards.webp" alt="札の設定画面" loading="lazy">
+            <img src="img/16-cards.webp" alt="札の設定画面" loading="lazy" width="1800" height="1125">
           </button>
         </figure>
       </div>
     </section>
 
     <section class="chapter" id="s21">
+      <span id="23" class="legacy-anchor" aria-hidden="true"></span>
       <h2><span class="ch-no">21</span>困ったときは（FAQ）</h2>
       <div class="table-wrap">
         <table>
@@ -881,6 +928,18 @@
 
 <script>
   const root = document.documentElement;
+  const topbar = document.querySelector('.topbar');
+  const syncTopbarHeight = () => {
+    if (!topbar) return;
+    root.style.setProperty('--topbar-h', Math.ceil(topbar.getBoundingClientRect().height) + 'px');
+  };
+  syncTopbarHeight();
+  addEventListener('resize', syncTopbarHeight, { passive: true });
+  if (topbar && typeof ResizeObserver === 'function') new ResizeObserver(syncTopbarHeight).observe(topbar);
+
+  const THEME_KEY = 'sol-manual-theme';
+  const readTheme = () => { try { return localStorage.getItem(THEME_KEY); } catch { return null; } };
+  const writeTheme = mode => { try { localStorage.setItem(THEME_KEY, mode); } catch {} };
   const themeBtn = document.getElementById('themeBtn');
   const mediaDark = matchMedia('(prefers-color-scheme: dark)');
   const applyTheme = mode => {
@@ -890,11 +949,11 @@
     themeBtn.setAttribute('aria-pressed', String(isDark));
     themeBtn.textContent = isDark ? 'ライト切替' : 'ダーク切替';
   };
-  applyTheme(localStorage.getItem('sol-manual-theme'));
+  applyTheme(readTheme());
   themeBtn.addEventListener('click', () => {
     const isDark = themeBtn.getAttribute('aria-pressed') === 'true';
     const next = isDark ? 'light' : 'dark';
-    localStorage.setItem('sol-manual-theme', next);
+    writeTheme(next);
     applyTheme(next);
   });
 
@@ -911,12 +970,35 @@
   });
   document.getElementById('lbClose').addEventListener('click', () => dlg.close());
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+
+  const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const resolveHashTarget = hash => {
+    const raw = (hash || '').replace(/^#/, '');
+    if (!raw) return null;
+    const el = document.getElementById(raw);
+    if (!el) return null;
+    return el.classList.contains('legacy-anchor') ? (el.closest('section.chapter') || el.parentElement) : el;
+  };
+  const scrollToHash = (hash, smooth = false) => {
+    syncTopbarHeight();
+    const target = resolveHashTarget(hash);
+    if (!target) return false;
+    target.scrollIntoView({ behavior: smooth && !reduceMotion() ? 'smooth' : 'instant', block: 'start' });
+    return true;
+  };
   document.querySelectorAll('.mobile-toc a').forEach(a => {
-    a.addEventListener('click', () => {
+    a.addEventListener('click', e => {
       const det = a.closest('details');
-      if (det) det.open = false;
+      const hash = a.getAttribute('href');
+      if (!det || !hash || !hash.startsWith('#')) return;
+      e.preventDefault();
+      det.open = false;
+      try { history.pushState(null, '', hash); } catch {}
+      scrollToHash(hash, true);
     });
   });
+  if (location.hash) requestAnimationFrame(() => scrollToHash(location.hash, false));
+  addEventListener('hashchange', () => scrollToHash(location.hash, false));
 </script>
 </body>
 </html>
