@@ -27,20 +27,32 @@ export function pic(kind, id, label, size = 56) {
 
 const TYPE_JA = {active: 'アクティブ', mental: 'メンタル', trouble: 'トラブル'};
 const STANCE_JA = {strength: '強気', preservation: '温存', leisure: 'のんびり'};
-const SIZES = {large: 80, medium: 60, small: 46};
-export function cardTile(entry, {marks = [], draggable = false, onclick, size = 'medium', selected = false, count = 0} = {}) {
+const SIZES = {large: 80, medium: 66, small: 62};
+export function cardTile(entry, {marks = [], draggable = false, onclick, size = 'medium', selected = false, count = 0, firstMove = false, quickZones = null} = {}) {
   const c = D.cardById.get(entry.id);
   const name = c ? c.name : '不明な札 ' + entry.id;
   const cust = entry.c11n && Object.values(entry.c11n).some(v => v > 0);
   const tip = [name, c && TYPE_JA[c.type], c?.stance && '指針：' + STANCE_JA[c.stance], entry.hif && 'HIF', cust && 'カスタマイズあり', c?.text].filter(Boolean).join('\n');
-  const el = h('div.card', {class: ['sz-' + size, selected && 'sel', c?.type === 'trouble' && 'trouble', c?.stance ? 'st-' + c.stance : 'st-none'].filter(Boolean).join(' '), title: tip,
+  const barParts = [];
+  if (firstMove) barParts.push('▶ 1手目');
+  else if (c?.stance) barParts.push(STANCE_JA[c.stance]);
+  else if (c?.type === 'trouble') barParts.push('トラブル');
+  else barParts.push('指針なし');
+  if (entry.hif) barParts.push('HIF');
+  if (cust) barParts.push('カスタム');
+  const qBar = quickZones?.length
+    ? h('div.quick-zones', {}, quickZones.map(([zk, zn, short, fn]) =>
+        h('button.qz-btn', {type: 'button', title: zn + 'へ', 'aria-label': `${name}を${zn}へ移動`, onclick: e => { e.stopPropagation(); fn(zk); }}, short)))
+    : null;
+  const el = h('div.card', {class: ['sz-' + size, selected && 'sel', firstMove && 'first-move', c?.type === 'trouble' && 'trouble', c?.stance ? 'st-' + c.stance : 'st-none'].filter(Boolean).join(' '), title: tip,
     draggable, onclick, tabIndex: onclick ? 0 : null, 'data-uid': entry.uid},
-    h('div.stbar', c?.stance ? STANCE_JA[c.stance] : ''),
-    h('div.picwrap', pic('cards', entry.id, name, SIZES[size] || 60),
-      (entry.hif || cust) && h('div.badges', entry.hif && h('span.b.hif', 'HIF'), cust && h('span.b.cust', 'カ')),
-      count > 1 && h('span.count', '×' + count)),
+    h('div.stbar', barParts.join(' · ')),
+    h('div.picwrap', pic('cards', entry.id, name, SIZES[size] || 66),
+      count > 1 && h('span.count', '×' + count),
+      qBar),
     h('div.nm', name),
     marks.length ? h('div.marks', marks) : null);
+  if (onclick) el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onclick(e); } });
   if (draggable) el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', entry.uid); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); });
   if (draggable) el.addEventListener('dragend', () => el.classList.remove('dragging'));
   return el;
@@ -76,7 +88,7 @@ export function toast(msg) {
 }
 
 export const num = (label, value, onchange, {step = 1, min = null, max = null, hint = '', width = 7} = {}) =>
-  h('label.f', {}, h('span.fl', label), h('input', {type: 'number', value: value ?? '', step, min, max, style: {width: width + 'em'},
+  h('label.f', {}, h('span.fl', label), h('input', {type: 'number', inputmode: 'numeric', value: value ?? '', step, min, max, style: {width: width + 'em'},
     onchange: e => onchange(e.target.value === '' ? null : Number(e.target.value))}), hint && h('span.hint', hint));
 
 export const sel = (label, value, options, onchange) =>

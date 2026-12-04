@@ -2,7 +2,10 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ebeef4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#090b10" media="(prefers-color-scheme: dark)">
 <title>Solitaire Lab</title>
 <meta name="description" content="学園アイドルマスターのソリティア（1ターン内の札の使い方）の正解ソルバ。非公式のファンツール。">
 <meta property="og:type" content="website">
@@ -17,6 +20,10 @@
 <meta name="twitter:title" content="Solitaire Lab — 学マスのソリティアの最適解を探すツール">
 <meta name="twitter:description" content="学マスの「ソリティア」の最適解を探すツールです。次の手を1手ずつ案内。非公式のファンツール。">
 <meta name="twitter:image" content="https://nomot-69.github.io/solitaire-lab/og.png">
+<script>try{const t=localStorage.getItem('aegis.theme');if(t==='dark'||t==='light'){document.documentElement.dataset.theme=t;const m=document.querySelector('meta[name="color-scheme"]');if(m)m.content=t;}}catch{}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>

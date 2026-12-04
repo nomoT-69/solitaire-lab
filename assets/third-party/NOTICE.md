@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 出典 | gakumas-tools（https://github.com/gakumas-tools/gakumas-tools）の `packages/gakumas-images/images/` |
-| コミット | 89d0840e0aa977c8e9ad07bbe4fa35ae3fac77ad |
-| 取得日 | 2026-12-03 |
+| コミット | 9e8b9f3662bc18af549af71c8f8f5e8973b9c1b4 |
+| 取得日 | 2026-11-03 |
 | 取り出した分 | アノマリーとフリーのスキルカードのアイコン、P ドリンク・P アイテム（アノマリーとフリー）のアイコン、アノマリーの P アイドルのアイコン。96px 以内の webp に縮小（`manifest.json` に一覧） |
 
 ## 権利

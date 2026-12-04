@@ -203,6 +203,38 @@ function loopRange(tree) {
   }
   return null;
 }
+function loopView(R) {
+  const L = R.loop, pl = L.plan, pc = loopPct;
+  const stageShort = L.stage == null ? '—' : L.stage === '厳密' ? '厳密' : L.stage === 'Javelin' ? '最初の段' : `上限 ${L.stage >= 10000 ? L.stage / 10000 + '万' : fmt(L.stage)}`;
+  const stageTip = L.stage === '厳密' ? '全部調べた最適の答えです' : L.stage === 'Javelin' ? '最初の速い段だけで終わりました' : `層の上限 ${fmt(L.stage)} の段の答えです（いちばん上の段は ${fmt(L.stageMax)}）`;
+  const low = L.stage === 'Javelin' || (typeof L.stage === 'number' && L.stageMax && L.stage < L.stageMax);
+  const other = L.source === '1回目' ? (L.second ? `比べ直し ${pc(L.second.p)}` : '比べ直しはなし') : `1回目 ${pc(L.first?.p)}`;
+  const diff = pl && R.target != null ? pl.total - R.target : null;
+  const atLeast = L.exactShare < 1 || L.randomShare > 0;
+  const rng = loopRange(R.tree);
+  return h('div.loopans', {},
+    L.interim && h('p.warnline', L.p == null ? `途中の答え（${L.phase || '1回目'}の段）：達成率はまだ数え直していないので、ループの引きを平均で数えた ${pc(L.pMean)} です。` : `途中の答え（${L.phase}）です。`),
+    L.noAnswer && h('p.warnline', '時間が足りず、手順を探せていません。表示の値は、何もせずターンを終えてループだけを回した場合です。予算を伸ばして計算し直してください（重い局面は PC モードもどうぞ）。'),
+    h('div.kpis.k2', {}, kpi('達成率（ループ込み）', L.p == null ? '—' : L.noAnswer ? pc(L.p) + ' 以上' : pc(L.p) + (atLeast ? ' 以上' : ''), '', 'ソリティアのあとのループのターンの点も含めて、目標点に届く確率（下限）です'),
+      kpi('正確に数えた割合', pc(L.exactShare)), kpi('探し方', L.source, '', 'もう一方：' + other), kpi('終わった段', stageShort, '', stageTip)),
+    !L.interim && !L.noAnswer && (L.lowerBoundOnly ?? L.exactShare === 0) && h('p.warnline', 'ループの点の数え直しが間に合っていません（正確に数えた割合 0%）。達成率は確かな下限ですが、本当はもっと高いことがあります。予算を伸ばすと良くなります。'),
+    L.pMean != null && Math.abs(L.pMean - L.p) > 1e-12 && h('p.hint', `ループの引きを平均で数えると ${pc(L.pMean)}（ループの中に引きの運がある終わり方 ${pc(L.randomShare)}）`),
+    L.randomShare > 0 && h('p.warnline', 'ループの引きに運があります。達成率はその運も数えた値です（計算機は平均の点で手順を選ぶので、もっと良い打ち方がある場合があります）。'),
+    R.extractError && h('p.warnline', 'ループ込みの手順を取り出せませんでした（計算の部品の不具合。達成率の数字は出ています）：' + R.extractError),
+    low && h('p.warnline', '重い局面で、予算を伸ばすと良くなることがあります。'),
+    pl && rng && rng.lo < rng.hi && h('table.tbl.loopsum', {}, h('tbody',
+      h('tr', {}, h('th', 'ソリティアだけの点'), h('td.n', fmt(pl.solitaireScore))),
+      h('tr', {}, h('th', 'ループの点'), h('td.n', `平均 ${fmt(Math.round(rng.mean))}`, h('small', `（${fmt(rng.lo)}〜${fmt(rng.hi)}、ループの中の引きで変わります）`))),
+      R.target != null && h('tr', {}, h('th', '目標まで'), h('td.n', R.target - pl.solitaireScore > 0 ? `あと ${fmt(R.target - pl.solitaireScore)} 点` : '届いています',
+        R.target - pl.solitaireScore > 0 && h('small', '（これをループで取れれば届きます。届く確率は上の達成率）'))))),
+    pl && !(rng && rng.lo < rng.hi) && h('table.tbl.loopsum', {}, h('tbody',
+      h('tr', {}, h('th', 'ソリティアだけの点'), h('td.n', fmt(pl.solitaireScore))),
+      h('tr', {}, h('th', 'ループの点'), h('td.n', fmt(pl.loopScore), pl.loopMean != null && Math.round(pl.loopMean) !== pl.loopScore && h('small', `（引きの平均 ${fmt(Math.round(pl.loopMean))}）`))),
+      h('tr', {}, h('th', '合計（一番起きやすい引きの場合）'), h('td.n', h('b', fmt(pl.total)))),
+      diff != null && h('tr', {}, h('th', '目標点との差'), h('td.n', {class: diff >= 0 ? 'ok' : 'ng'}, (diff >= 0 ? '+' : '−') + fmt(Math.abs(diff)) + (diff >= 0 ? '（届く）' : '（届かない）'))))),
+    pl && !pl.reachedGoal && !pl.turns.length && h('p.hint', '一番起きやすい引きでは目標に届かないので、計算はそこで手を止めています（点の内訳は、その引きの場合）。届く引きの手順は、下の案内と全手順の表で見られます。'),
+    h('p.hint', 'ループの各ターンの手順は、左の欄にあります。全手順の表では、ループの点を最後の「ターン終わり：オバドラループ」の行に分けています。'));
+}
 const kpi = (label, v, unit = '', tip = '') => h('div.kpi', {}, h('div.kl', label, tip && qtip(tip)), h('div.kv', v, h('small', unit)));
 
 function resultView(R, rerender, {checkList} = {}) {
@@ -216,7 +248,9 @@ function resultView(R, rerender, {checkList} = {}) {
     h('span.hint', {title: R.criterion === 'max' ? '達成率最大の答え' : `${R.criterion}%で良ければの答え`}, headOrder(R) + secText(R.ms) + 'で計算')));
   { const dkR = deck(); const g = R.phase && dkR && dkR.id === R.deckId ? growthAssumed(dkR, R.phase) : [];
     if (g.length) add(h('p.hint.premise', '前提：' + g.map(x => `${x.name} は自己成長 ${x.n >= x.lim ? 'MAX' : x.n + '回'}（${x.n}/${x.lim}）`).join('・') + ' として計算しました。ゲームで違うなら、局面の札を押して直してから計算し直してください')); }
+  if (R.loop) add(loopView(R));
   for (const n of R.notes || []) {
+    if (R.loop && /^オバドラループ/.test(n)) { add(h('details.loopnote', {}, h('summary', 'ループ込みの計算の前提（試作・未検証）'), h('p.hint', n))); continue; }
     add(h('p.warnline', n));
     if (/^本領発揮/.test(n)) add(h('p.warnline', '保留から出てくる順番は、実はゲーム内ではわかりません。山札の札を2枚保留に送ると、山札の中で順番が早い方が先に保留に送られますが、ゲーム内では山札の中の順番はわからないためです。つまり、GUI で出てくる保留と、実際のゲーム内の保留の挙動が違うときがあります。そのときは、その局面から計算し直してください。'));
   }
@@ -236,7 +270,21 @@ function resultView(R, rerender, {checkList} = {}) {
     const {node, id: nodeId, waiting, loopEnd} = walk(R.tree, steps);
     const push = s => { steps.push(s); save(); rerender(); };
     const moveNo = steps.filter(x => x.type === 'act').length + (waiting || loopEnd ? 0 : 1);
+    const liveSt = (waiting && node.edges?.length && R.tree.nodes[node.edges[0].next]?.st) ? R.tree.nodes[node.edges[0].next].st : node.st;
+    if (liveSt?.stance && steps.length) document.body.dataset.stance = liveSt.stance;
     if (!steps.length) add(h('div.lbl', '1手目'), nextView(R, false));
+    if (R.target > 0 && (liveSt || node.score != null)) {
+      const curSc = liveSt?.score ?? node.score ?? 0;
+      const pctBar = Math.min(100, Math.max(0, (curSc / R.target) * 100));
+      const stNameJa = STANCES.find(s => s[0] === liveSt?.stance)?.[1] || (liveSt?.stance === 'none' ? '指針なし' : null);
+      add(h('div.score-meter', {},
+        h('div.meter-top', {}, h('span', 'このターンの合計スコア'), h('span.num', {}, h('b', fmt(curSc)), ` / ${fmt(R.target)} 点`)),
+        h('div.meter-track', {}, h('div.meter-fill', {class: curSc >= R.target ? 'done' : '', style: {width: pctBar.toFixed(1) + '%'}})),
+        liveSt && h('div.live-stats.num', {},
+          stNameJa && h('span', {}, '指針：', h('b.st-val', stNameJa)),
+          liveSt.heat != null && h('span', {}, '熱意：', h('b', fmt(liveSt.heat))),
+          liveSt.uses != null && h('span', {}, '残り行動：', h('b', String(liveSt.uses))))));
+    }
     if (node.end && node.cut && !node.expandErr && canExpand()) {
       if (expanding !== node) { expanding = node; const tree = R.tree;
         expandSolve(node.key, node.path, d => { expanding = null; if (d.tree) mergeSub(tree, nodeId, d.tree); else node.expandErr = d.error || '取り寄せられませんでした'; save(); rerender(); }); }
@@ -389,6 +437,7 @@ function details(R, kind, stName, stCls) {
       R.scope && kind === 'optimal' && h('tr', h('th', '範囲'), h('td', R.scope)),
       R.proven && kind !== 'optimal' && h('tr', h('th', '証明できた範囲'), h('td', R.proven)),
       h('tr', h('th', '解いた部品'), h('td', R.solver)),
+      R.solver === 'Hekaton Wasm' && !R.canFollow && h('tr', h('th', '続きの局面'), h('td', '続きの局面は都度 Wasm で計算し直します')),
       R.trials?.length ? h('tr', h('th', '試した順'), h('td', R.trials.join(' → '))) : null,
       h('tr', h('th', '調べた状態'), h('td.n', R.stats?.nodes ? fmt(R.stats.nodes) : '—')),
       h('tr', h('th', R.phase?.params?.currentScore > 0 ? '計算した目標（残り）' : '目標点'), h('td.n', fmt(R.target) + (R.phase?.params?.currentScore > 0 ? `（目標点 ${fmt(R.phase.params.target)} − いまのスコア ${fmt(R.phase.params.currentScore)}）` : ''))),

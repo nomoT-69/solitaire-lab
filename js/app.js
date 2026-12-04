@@ -10,28 +10,53 @@ import {renderCredits} from './credits.js?v=1.24.0';
 import {renderCardSettings} from './cardsettings.js?v=1.24.0';
 import {setRerender, RUN, cancelRun} from './run.js?v=1.24.0';
 
-const MAIN = [['turn', 'ソリティア', renderTurn], ['deck', 'デッキ', renderDeck]];
+const MAIN = [['turn', 'ソリティア', renderTurn], ['loop', 'ループ込み（試作）', (root, rr) => renderTurn(root, rr, {loop: true})], ['deck', 'デッキ', renderDeck]];
 const SUB = [['cards', '札の設定', renderCardSettings], ['settings', '設定', renderSettings], ['credits', 'クレジット', renderCredits]];
 const TABS = [...MAIN, ...SUB];
-const OLD = {phase: 'turn', result: 'turn', play: 'turn', loop: 'turn'};
+const OLD = {phase: 'turn', result: 'turn', play: 'turn'};
 const app = document.getElementById('app');
+
+const THEME_KEY = 'aegis.theme';
+const osTheme = () => window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+const curTheme = () => {
+  const t = document.documentElement.dataset.theme;
+  return (t === 'dark' || t === 'light') ? t : osTheme();
+};
+function toggleTheme() {
+  const next = curTheme() === 'dark' ? 'light' : 'dark';
+  const matchesOs = next === osTheme();
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  try {
+    if (matchesOs) localStorage.removeItem(THEME_KEY);
+    else localStorage.setItem(THEME_KEY, next);
+  } catch {}
+  if (matchesOs) { delete document.documentElement.dataset.theme; if (meta) meta.content = 'light dark'; }
+  else { document.documentElement.dataset.theme = next; if (meta) meta.content = next; }
+  render();
+}
+window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
+  if (!document.documentElement.dataset.theme) render();
+});
 
 function render() {
   closePop();
   const y = window.scrollY;
   if (OLD[S.ui.tab]) S.ui.tab = OLD[S.ui.tab];
-  const tab = TABS.find(t => t[0] === S.ui.tab) || (deck() ? TABS[0] : TABS[1]);
-  if (tab[0] === 'turn') useSlot('normal');
+  const tab = TABS.find(t => t[0] === S.ui.tab) || (deck() ? TABS[0] : TABS[2]);
+  if (tab[0] === 'turn' || tab[0] === 'loop') useSlot(tab[0] === 'loop' ? 'loop' : 'normal');
   const dk = deck();
+  document.body.dataset.stance = S.phase?.params?.stance || 'preservation';
   const main = h('main', {class: 'page-' + tab[0]});
-  const go = k => { S.ui.tab = k; save(); render(); window.scrollTo(0, 0); };
+  const go = k => { const sl = x => x === 'loop' ? 'loop' : x === 'turn' ? 'normal' : null; if (RUN.status === 'running' && sl(k) && sl(k) !== (S.ui.slot || 'normal')) { if (!confirm('計算中です。タブを切り替えると計算をやめます。よいですか？')) return; cancelRun(); } S.ui.tab = k; save(); render(); window.scrollTo(0, 0); };
+  const isDark = curTheme() === 'dark';
   app.replaceChildren(
-    h('header', {}, h('div.brand', {title: '計算のしくみ：Aegis（Tecnai＋Javelin＋Tomahawk）'}, 'Solitaire Lab'),
+    h('header', {}, h('div.brand', {title: '計算のしくみ：Aegis（Tecnai＋Javelin＋Tomahawk）'}, h('span.brand-bar', {'aria-hidden': 'true'}), 'Solitaire Lab'),
       globalThis.PC_MODE && h('span.pcbadge', {title: `計算はこの PC の Node で行います（メモリ ${globalThis.PC_MODE.mem}MiB・層の上限 ${globalThis.PC_MODE.caps.join(',')}）`}, 'PC で計算'),
-      h('nav.tabs', {}, MAIN.map(([k, t]) => h('button', {class: k === tab[0] ? 'on' : '', onclick: () => go(k)}, t))),
-      S.decks.length ? h('select.deckpick', {title: 'デッキを切り替える', onchange: e => { S.deckId = e.target.value; save(); render(); }},
+      h('nav.tabs', {'aria-label': '画面切り替え'}, MAIN.map(([k, t]) => h('button', {class: k === tab[0] ? 'on' : '', onclick: () => go(k)}, t))),
+      S.decks.length ? h('select.deckpick', {'aria-label': 'デッキ切り替え', title: 'デッキを切り替える', onchange: e => { S.deckId = e.target.value; save(); render(); }},
         S.decks.map(d => h('option', {value: d.id, selected: d.id === S.deckId}, 'デッキ：' + d.name))) : h('span.cur', 'デッキ未選択'),
       h('nav.subtabs', {},
+        h('button.menu.themebtn', {'aria-label': '画面の明るさを切り替え', title: isDark ? 'ライト表示に切り替え' : 'ダーク表示に切り替え', onclick: toggleTheme}, isDark ? 'ライト表示' : 'ダーク表示'),
         h('button.menu', {onclick: e => popover(e.currentTarget, '', [
           {label: '概要（はじめての方へ）', onclick: () => window.open('manual/summary.html', '_blank', 'noopener')},
           {label: '使い方（詳細マニュアル）', onclick: () => window.open('manual/index.html', '_blank', 'noopener')},

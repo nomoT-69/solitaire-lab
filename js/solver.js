@@ -1,4 +1,19 @@
 import {D} from './data.js?v=1.24.0';
+import {compileWasmFromUrl, createWasmLoader} from '../engine/hekaton/wasm-bridge.mjs?v=1.24.0';
+import {isFrontierObjective, isMaxOnlyLex} from '../engine/hekaton/spec.mjs?v=1.24.0';
+
+const WASM_URL = new URL('../engine/hekaton/hekaton.wasm?v=1.24.0', import.meta.url);
+const wasmLoader = createWasmLoader(() => compileWasmFromUrl(WASM_URL));
+function getWasmModule(maxMs) {
+  if (globalThis.PC_MODE) return Promise.resolve(null);
+  const waitCap = Number.isFinite(maxMs) ? Math.floor(maxMs / 4) : undefined;
+  return wasmLoader.get(waitCap);
+}
+function postWithWasm(w, msg, wasmModule) {
+  if (!wasmModule) { w.postMessage(msg); return; }
+  try { w.postMessage({...msg, wasmModule}); }
+  catch { w.postMessage(msg); }
+}
 
 class PcWorker {
   constructor() {
@@ -21,15 +36,30 @@ export function startSolve({setup, target, opts, calcSettings, follow = null}, h
   if (!reuse) cancelSolve();
   const id = ++seq; H = handlers; resumable = false; followable = false; partial = false;
   if (!reuse) worker = mkWorker();
-  worker.onmessage = e => {
+  const w = worker;
+  w.onmessage = e => {
     if (e.data.id !== seq) return;
     if (e.data.type === 'expanded') { const cb = expandCb.get(e.data.at); expandCb.delete(e.data.at); cb?.(e.data); return; }
     if (e.data.type === 'result') { resumable = !!e.data.result?.resumable; followable = !!e.data.result?.canFollow; partial = !!(e.data.result?.tree?.cut || e.data.result?.alt?.tree?.cut); }
     H[e.data.type]?.(e.data);
     if (e.data.type === 'error' || (e.data.type === 'table' && !resumable && !followable && !partial)) cancelSolve();
   };
-  worker.onerror = e => { H.error?.({message: '計算のスレッドで問題が起きました：' + (e.message || '読み込みの失敗')}); cancelSolve(); };
-  worker.postMessage({type: 'solve', id, csv: D.csv, calcSettings, setup, target, opts, follow: reuse ? follow : null, reuse});
+  w.onerror = e => { H.error?.({message: '計算のスレッドで問題が起きました：' + (e.message || '読み込みの失敗')}); cancelSolve(); };
+  const msg = {type: 'solve', id, csv: D.csv, calcSettings, setup, target, opts, follow: reuse ? follow : null, reuse};
+  const wantWasm = !globalThis.PC_MODE && !opts?.loopTab && (opts?.beyondGoal || isMaxOnlyLex(opts) || isFrontierObjective(opts));
+  if (wantWasm) {
+    const waitStart = Date.now();
+    getWasmModule(opts?.maxMs).then(wasmModule => {
+      if (id !== seq || worker !== w) return;
+      const waited = Date.now() - waitStart;
+      const outMsg = Number.isFinite(opts?.maxMs) && waited > 0
+        ? {...msg, opts: {...opts, maxMs: Math.max(1, opts.maxMs - waited)}}
+        : msg;
+      postWithWasm(w, outMsg, wasmModule);
+    });
+  } else {
+    w.postMessage(msg);
+  }
   return id;
 }
 export function canResume() { return !!worker && resumable; }
@@ -67,7 +97,20 @@ export function noDrinkSolve({setup, target, calcSettings, maxMs}, {done, error}
   const end = () => { w.terminate(); if (noDrinkW === w) noDrinkW = null; };
   w.onmessage = e => { if (e.data.type === 'noDrink') done(e.data.result); else if (e.data.type === 'error') error(e.data.message); end(); };
   w.onerror = e => { error('計算のスレッドで問題が起きました：' + (e.message || '読み込みの失敗')); end(); };
-  w.postMessage({type: 'noDrink', id: 1, csv: D.csv, setup, target, calcSettings, maxMs});
+  const msg = {type: 'noDrink', id: 1, csv: D.csv, setup, target, calcSettings, maxMs};
+  if (!globalThis.PC_MODE) {
+    const waitStart = Date.now();
+    getWasmModule(maxMs).then(wasmModule => {
+      if (noDrinkW !== w) return;
+      const waited = Date.now() - waitStart;
+      const outMsg = Number.isFinite(maxMs) && waited > 0
+        ? {...msg, maxMs: Math.max(1, maxMs - waited)}
+        : msg;
+      postWithWasm(w, outMsg, wasmModule);
+    });
+  } else {
+    w.postMessage(msg);
+  }
 }
 export const cancelNoDrink = () => { noDrinkW?.terminate(); noDrinkW = null; };
 export const noDrinkRunning = () => !!noDrinkW;

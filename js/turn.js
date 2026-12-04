@@ -63,14 +63,25 @@ export function renderTurn(root, rerender, mode = {}) {
     popover(e.currentTarget, c?.name + '　いま：' + ZNAME[z].replace('（自動）', ''), items, {onclose: rerender});
   };
 
+  const QSHORT = {hand: '手', held: '保', discard: '捨', removed: '除', deck: '山'};
+  const firstMoveId = (!isStale() && !(S.play?.steps?.length) && S.result?.nextIcon?.kind === 'cards') ? S.result.nextIcon.id : null;
+  let markedFirst = false;
   const zoneBox = (k, title, {size = 'small', limit = null, hint = ''} = {}) => {
     const list = all.filter(e => zoneOf(P, e.uid) === k);
     if (k === 'held') list.sort((a, b) => P.held.indexOf(a.uid) - P.held.indexOf(b.uid));
     const over = limit !== null && list.length > limit;
+    const makeTile = en => {
+      const isFirst = k === 'hand' && firstMoveId !== null && !markedFirst && en.id === firstMoveId;
+      if (isFirst) markedFirst = true;
+      const qz = ZONES.filter(([zk]) => zk !== k).map(([zk, zn]) => [zk, zn.replace('（自動）', ''), QSHORT[zk], z => move(en.uid, z)]);
+      return cardTile(en, {draggable: true, size, marks: marksFor(en), firstMove: isFirst, quickZones: qz, onclick: e => cardMenu(e, en)});
+    };
+    const body = k === 'held'
+      ? Array.from({length: Math.max(2, list.length)}, (_, i) => list[i] ? makeTile(list[i]) : h('div.held-slot', `空き枠 ${i + 1}`))
+      : (list.length ? list.map(makeTile) : h('span.drop', k === 'hand' ? '山札の札を押して「手札へ」、またはここへドラッグ' : 'ここへドラッグ'));
     const box = h('div.zone', {class: k + (over ? ' over' : '') + (!list.length && k !== 'hand' && k !== 'held' ? ' empty' : ''), 'data-zone': k},
       h('div.zt', {}, h('b', title), h('span.cnt', {class: over ? 'bad' : ''}, limit !== null ? `${list.length} / ${limit}` : `${list.length}枚`), hint && qtip(hint)),
-      h('div.zc', {}, list.length ? list.map(en => cardTile(en, {draggable: true, size, marks: marksFor(en), onclick: e => cardMenu(e, en)}))
-        : h('span.drop', k === 'hand' ? '山札の札を押して「手札へ」、またはここへドラッグ' : 'ここへドラッグ')));
+      h('div.zc', {class: k === 'held' ? 'held-slots' : ''}, body));
     box.addEventListener('dragover', e => { e.preventDefault(); box.classList.add('dragover'); });
     box.addEventListener('dragleave', () => box.classList.remove('dragover'));
     box.addEventListener('drop', e => { e.preventDefault(); box.classList.remove('dragover'); const u = e.dataTransfer.getData('text/plain'); if (u) move(u, k); });
@@ -84,7 +95,7 @@ export function renderTurn(root, rerender, mode = {}) {
   const toView = (v, {pct, plus}) => v === null || v === undefined ? '' : plus ? +((v - 1) * 100).toFixed(4) : pct ? +(v * 100).toFixed(4) : v;
   const fromView = (x, {pct, plus}) => x === '' ? null : plus ? 1 + Number(x) / 100 : pct ? Number(x) / 100 : Number(x);
   const field = (label, k, {step = 1, width = 6, cls = '', pct = false, plus = false, tip = ''} = {}) => h('label.hf', {class: cls}, h('span.sl', label, tip && qtip(tip)),
-    h('span.unitwrap', {}, plus && h('span.unit', '＋'), h('input', {type: 'number', step, value: toView(p[k], {pct, plus}), style: {width: width + 'em'},
+    h('span.unitwrap', {}, plus && h('span.unit', '＋'), h('input', {type: 'number', inputmode: 'numeric', step, value: toView(p[k], {pct, plus}), style: {width: width + 'em'},
       onchange: e => setp(k)(fromView(e.target.value, {pct, plus}))}), (pct || plus) && h('span.unit', '%')));
   const drinkCount = id => P.drinksHeld.filter(x => x === id).length;
   const hud = h('section.panel.hud', {},
@@ -106,19 +117,21 @@ export function renderTurn(root, rerender, mode = {}) {
       field('試験倍率', 'trial', {step: 1, pct: true, tip: '試験全体の倍率（%）。例：4426'}),
       (fpNeeds(dk, P).fp || mode.loop) && field('全力値', 'fullPowerCharge', {width: 4, tip: 'ゲームの画面の、今の全力値。アンダンテなど全力値がコストの札は、足りるときだけ使える（空欄は 0）'}),
       fpNeeds(dk, P).cfp && field('累計の全力値', 'cumulativeFullPowerCharge', {width: 4, tip: 'このステージで、これまでに増えた全力値の合計（ブースト・ラッシュなどの点に使う）。空欄なら仮に 7 で計算'}),
-      h('div.drinks', {}, h('span.sl', `ドリンク（所持）${P.drinksHeld.length}/${MAX_DRINKS}`, qtip(`今持っているドリンク。＋・−で本数を変える（持てるのは${MAX_DRINKS}本まで）。デッキに登録しただけでは 0 本です`)),
-        dk.drinks.length > 0 && h('small.hint.left', P.drinksHeld.length ? `所持 ${P.drinksHeld.length} 本。ほかにも持っていれば＋で入れてください` : '今は 0 本です。持っているドリンクは＋で入れてください'),
+      h('div.drinks', {},
+        h('div.drink-hd', {}, h('span.sl', `ドリンク（所持）${P.drinksHeld.length}/${MAX_DRINKS}`, qtip(`今持っているドリンク。＋・−で本数を変える（持てるのは${MAX_DRINKS}本まで）。デッキに登録しただけでは 0 本です`)),
+          dk.drinks.length > 0 && h('small.hint.left', P.drinksHeld.length ? `所持 ${P.drinksHeld.length} 本。ほかにも持っていれば＋で追加` : '今は 0 本です。持っているドリンクは＋で追加')),
         dk.drinks.length ? h('div.dchips', dk.drinks.map(id => { const d = D.drinks.find(x => x.id === id); const n = drinkCount(id);
           return h('span.dchip', {class: n ? 'on' : '', title: d?.name},
-            pic('drinks', id, d?.name || '?', 28), h('span.dn', d?.name),
+            pic('drinks', id, d?.name || '?', 24), h('span.dn', d?.name),
             h('button', {disabled: !n, onclick: () => { P.drinksHeld.splice(P.drinksHeld.indexOf(id), 1); touch(); }}, '−'), h('b', n),
             h('button', {disabled: P.drinksHeld.length >= MAX_DRINKS, title: P.drinksHeld.length >= MAX_DRINKS ? `持てるのは${MAX_DRINKS}本まで` : '', onclick: () => { P.drinksHeld.push(id); touch(); }}, '＋')); }))
           : h('span.hint', 'デッキにドリンクがありません'))),
     itemBox(),
-    regBox(),
-    h('div.items.growth', {}, growthBulk(P, all, touch),
-      h('p.hint', '成長（タフネス・一心不乱など）は、点が大きい局面では誤差なので空白でもかまいません。'),
-      (() => { const n = all.filter(en => { const a = P.assume[en.uid]; return a && (a.score || a.times); }).length; return n ? h('p.hint', `成長を入れてある札：${n}枚（札の左下の印）`) : null; })()),
+    h('div.hud-extras', {},
+      regBox(),
+      h('div.items.growth', {}, growthBulk(P, all, touch),
+        h('p.hint', '成長（タフネス・一心不乱など）は、点が大きい局面では誤差なので空白でもかまいません。' +
+          (() => { const n = all.filter(en => { const a = P.assume[en.uid]; return a && (a.score || a.times); }).length; return n ? `（成長あり：${n}枚）` : ''; })()))),
     h('button.more', {onclick: () => { showMore = !showMore; rerender(); }}, (showMore ? '▾' : '▸') + ' 詳しい条件（回数・前の局面など）'),
     showMore && moreBox());
 
@@ -197,8 +210,35 @@ export function renderTurn(root, rerender, mode = {}) {
     h('ul', {}, P.carry.warns.map(w => h('li.warn', w)), P.carry.notes.map(n => h('li', n))));
 
   const handHint = '札を押すと置き場を選べます（キー 1:手札 2:保留 3:捨て札 4:除外 0:山札）。ドラッグでも動かせます';
-  const loopBox = null;
-  const loopTurns = null;
+  const loopBox = mode.loop && (() => {
+    const L = loopInput(), lt = () => { touch(); };
+    const BT = [['enthusiasmBuff', '熱意倍率'], ['scoreBuff', 'スコア上昇']];
+    const pr = loopProblems(L);
+    const fpBlank = p.fullPowerCharge == null || p.fullPowerCharge === '';
+    return h('section.panel.loopbox', {},
+      h('h3', 'ループ込み（オバドラループ）の計算 ', h('small.unsup', '試作・未検証')),
+      h('p.hint', '局面はソリティアのタブと同じです（どちらで直しても同じ局面）。答えはタブごとに別に残ります。達成率は、ソリティアのあとのループのターンの点も含めたものです。'),
+      h('div.row', {}, h('label.f', {}, h('span.fl', 'ループのターン数（ソリティアの次のターンから）'),
+        sel('', L.turns, [0, 1, 2, 3, 4, 5, 6].map(n => [n, String(n)]), v => { L.turns = +v; lt(); }))),
+      L.turns > 0 && h('div.row.wrap', {}, Array.from({length: L.turns}, (_, i) => num(`${i + 1}ターン目の試験倍率`, L.trials[i], v => { L.trials[i] = v; lt(); }, {min: 1, width: 6, hint: '%'}))),
+      h('h4', '期限つきの倍率（途中で切れる分）'), h('p.hint', 'ここに入れない倍率は、ループの最後まで続くものとして計算します。'),
+      L.buffs.map((b, i) => h('div.row', {}, sel('', b.type, BT, v => { b.type = v; lt(); }), num('＋', b.value, v => { b.value = v; lt(); }, {width: 5, hint: '%'}),
+        num('', b.turns, v => { b.turns = v; lt(); }, {min: 1, width: 3, hint: 'ターンで切れる'}), h('button.mini', {onclick: () => { L.buffs.splice(i, 1); lt(); }}, '消す'))),
+      h('button.mini', {onclick: () => { L.buffs.push({type: 'enthusiasmBuff', value: null, turns: 1}); lt(); }}, '＋ 期限つきの倍率を足す'),
+      pr.errors.map(t => h('p.warnline', t)), pr.notes.map(t => h('p.hint', t)),
+      fpBlank && h('p.warnline', '開始の全力値が空欄です。上の「全力値」の欄に入れてください（ループ込みの計算では必須。0 でもよい）。'),
+      h('h4', '予算'), h('div.seg', {}, [150, 300, 600].map(sec => h('button', {class: L.budget === sec ? 'on' : '', onclick: () => { L.budget = sec; lt(); }}, sec + '秒'))),
+      h('p.hint', '重い局面では、予算300秒で層の上限10万の段に届かないことがあります（機械の速さで変わります）。終わった段が上限より小さいときは、予算を伸ばすと良くなることがあります。重い局面は PC モード（自分の PC で計算する版）がおすすめです。'),
+      (P.drinksHeld || []).includes(14) && h('p.hint', 'センブリソーダは、ソリティアのターンで飲む前提です（前のターンに飲んだ分の残りは、まだ入れられません）。'));
+  })();
+  const lp = mode.loop && S.result?.loop?.plan;
+  const loopTurns = lp && lp.turns.length ? h('section.panel.loopturns', {}, h('h3', `ループの各ターン（一番起きやすい引きの場合${lp.random && lp.planKind === 'exact' ? '・ループの中の引きは平均' : ''}）`),
+    lp.plan > 0 && lp.planName && h('p.hint', `回し方：${lp.planName}（平均が最大の打ち方より、目標に届く確率が高い回し方を選んでいます）`),
+    h('table.tbl', {}, h('thead', h('tr', h('th', 'ターン'), h('th', '試験倍率'), h('th', '手'), h('th', '点'))),
+      h('tbody', lp.turns.map(t => h('tr', {}, h('td', t.turn), h('td.n', Math.round(t.trial * 100) + '%'),
+        h('td', t.actions.map(a => a.name + (a.score ? `（+${t.score ? a.score.toLocaleString('ja-JP') : a.score}）` : '')).join(' → '), h('details.hand', {}, h('summary', '手札'), t.hand.join('・'))),
+        h('td.n', '+' + t.score.toLocaleString('ja-JP')))))),
+    (sum => h('p.hint', lp.random || sum !== lp.loopScore ? `この表は、ターンごとに一番起きやすい引きをたどった一例です（合計 ${sum.toLocaleString('ja-JP')}）` : `ループの点の合計 ${sum.toLocaleString('ja-JP')}`))(lp.turns.reduce((x, t) => x + t.score, 0))) : null;
   const playing = !!(S.result && !isStale() && S.play?.steps?.length);
   const firstNote = playing && h('p.hint.firstnote', {style: {margin: '0 0 8px'}}, '左は、計算した最初の局面です（プレイの途中の手札・点は、右の案内と「全手順の表」に出ます。途中から計算し直すときは、右の「ここから局面を作る」）。');
   const left = h('div.turnleft', {}, firstNote, carry, loopBox, loopTurns, hud,
