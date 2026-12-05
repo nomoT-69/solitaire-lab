@@ -1,7 +1,7 @@
-import {D, itemInputs, staminaTriggered} from './data.js?v=1.25.1';
-import {S, save, deck} from './store.js?v=1.25.1';
-import {buildSetup} from './setup.js?v=1.25.1';
-import {startSolve, cancelSolve, resumeSolve, canResume, noDrinkSolve, cancelNoDrink} from './solver.js?v=1.25.1';
+import {D, itemInputs, staminaTriggered} from './data.js?v=1.26.0-beta.1';
+import {S, save, deck} from './store.js?v=1.26.0-beta.1';
+import {buildSetup} from './setup.js?v=1.26.0-beta.1';
+import {startSolve, cancelSolve, resumeSolve, canResume, noDrinkSolve, cancelNoDrink, claimSpeculativeNoDrink, discardSpeculativeNoDrink} from './solver.js?v=1.26.0-beta.1';
 export {canResume};
 
 let lastOpts = null;
@@ -58,6 +58,7 @@ const wantNoDrink = R => { const b = R?.best; return !!(R?.saveD && R.objective 
 function queueNoDrink(R) { if (R && RUN.status === 'table' && wantNoDrink(R)) R.noDrink = {queued: true}; }
 function startNoDrink(R) {
   if (!wantNoDrink(R)) { if (R?.noDrink?.queued) delete R.noDrink; return; }
+  if (R.noDrink && !R.noDrink.queued) return;
   R.noDrink = {pending: true};
   const fin = v => { R.noDrink = v; save(); if (S.result === R) rerender(); };
   noDrinkSolve({setup: R.setup, target: R.target, calcSettings: R.calcSettings ?? null, maxMs: Math.min(30, S.settings.budgetSec ?? 60) * 1000}, {
@@ -87,17 +88,31 @@ export function startRun(over = {}, {keep = false} = {}) {
   S.result = null; S.play = null; save();
   const fw = P.carry?.follow;
   const follow = fw?.path?.length && fw.sig && fw.sig === JSON.stringify([setup, target]) && JSON.stringify(fw.calcSettings ?? null) === JSON.stringify(S.calcSettings ?? null) ? {path: fw.path} : null;
-  startSolve({setup, target, opts, calcSettings: S.calcSettings, follow}, {
+  const canSpecNoDrink = Boolean(saveD && !beyond && S.ui.tab !== 'loop' && setup?.drinks?.length);
+  const speculativeNoDrink = canSpecNoDrink
+    ? {setup, target, calcSettings: S.calcSettings ?? null, maxMs: Math.min(30, st.budgetSec ?? 60) * 1000}
+    : null;
+  let solveId = 0;
+  solveId = startSolve({setup, target, opts, calcSettings: S.calcSettings, follow, speculativeNoDrink}, {
     progress: m => { RUN.stage = m.stage; rerender(); },
     update: m => { RUN.interim = m.result; if (m.result?.tree) RUN.interimTree = m.result; rerender(); },
     result: m => {
       const fresh = {...m.result, target, setup, phase: phase0, budgetSec: opts.maxMs / 1000, maxStates: opts.maxStates, calcSettings: S.calcSettings, deckId: dk.id, table: null, at: Date.now(), saveD};
       S.result = prev && fresh.kind !== 'optimal' && betterThan(prev, fresh) ? {...prev, budgetSec: fresh.budgetSec, maxStates: fresh.maxStates, keptPrev: true, table: prev.table} : fresh;
-      if (S.result.keptPrev) { RUN.status = 'done'; RUN.prev = null; save(); rerender(); return; } RUN.status = m.result.kind === 'incomplete' ? 'done' : 'table'; RUN.prev = null; RUN.stage = '比較表を計算中';
-      queueNoDrink(S.result);
+      if (S.result.keptPrev) { discardSpeculativeNoDrink(solveId); RUN.status = 'done'; RUN.prev = null; save(); rerender(); return; }
+      RUN.status = m.result.kind === 'incomplete' ? 'done' : 'table'; RUN.prev = null; RUN.stage = '比較表を計算中';
+      const R = S.result;
+      if (wantNoDrink(R)) {
+        const fin = v => { R.noDrink = v; save(); if (S.result === R) rerender(); };
+        const stNd = claimSpeculativeNoDrink(solveId, {done: x => fin(x), error: msg => fin({error: msg})});
+        if (stNd === 'pending') R.noDrink = {pending: true};
+        else if (!stNd) queueNoDrink(R);
+      } else {
+        discardSpeculativeNoDrink(solveId);
+      }
       save(); rerender(); },
     table: m => { if (S.result?.keptPrev) return; if (S.result) S.result.table = m.rows ? {rows: m.rows} : {note: m.note}; RUN.status = 'done'; startNoDrink(S.result); save(); rerender(); },
-    error: m => { RUN.status = 'error'; RUN.error = m.message; rerender(); },
+    error: m => { discardSpeculativeNoDrink(solveId); RUN.status = 'error'; RUN.error = m.message; rerender(); },
   });
   rerender();
 }
@@ -126,6 +141,7 @@ export function resumeRun(addSec) {
 
 export const lastBudget = () => (lastOpts?.maxMs ?? S.settings.budgetSec * 1000) / 1000;
 export function cancelRun() {
+  cancelNoDrink();
   cancelSolve();
   if (RUN.status === 'running') {
     if (RUN.prev && !betterThan(RUN.interim, RUN.prev)) S.result = RUN.prev;

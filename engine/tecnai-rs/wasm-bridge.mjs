@@ -1,0 +1,1187 @@
+import {tecnaiModel} from '../talos/tomahawk.mjs?v=1.26.0-beta.1';
+import {ZERO, R, add, mul, parse, str, toNum} from '../src/rational.mjs?v=1.26.0-beta.1';
+import {evalPolicyExact} from '../src/policy-eval.mjs?v=1.26.0-beta.1';
+import {materialize} from '../hekaton/lex-policy.mjs?v=1.26.0-beta.1';
+import {exportSetupIr} from './export-ir.mjs?v=1.26.0-beta.1';
+
+export const TECNAI_REQUIRED_PROTOCOL = 1;
+export const TECNAI_REQUIRED_CAPS = Object.freeze([
+  'solve-javelin',
+  'solve-tomahawk',
+  'solve-aegis',
+  'solve-beyond-goal',
+]);
+export const WASM_MAX_STATES = 1_500_000;
+export const WASM_RESET_BYTES = 128 * 1024 * 1024;
+export const WASM_POOL_RESET_BYTES = 64 * 1024 * 1024;
+export const WASM_DEFAULT_CAPS = Object.freeze([20_000, 100_000]);
+export const WASM_LOAD_WAIT_MS = 1500;
+export const WASM_FETCH_TIMEOUT_MS = 15_000;
+export const WASM_RETRY_COOLDOWN_MS = 60_000;
+
+export async function compileWasmFromResponse(res) {
+  if (!res?.ok || typeof WebAssembly === 'undefined') return null;
+  const clone = typeof res.clone === 'function' ? res.clone() : null;
+  if (typeof WebAssembly.compileStreaming === 'function') {
+    try {
+      return await WebAssembly.compileStreaming(Promise.resolve(res));
+    } catch {
+    }
+  }
+  const fallback = clone ?? res;
+  if (fallback.bodyUsed) return null;
+  const bytes = await fallback.arrayBuffer();
+  return await WebAssembly.compile(bytes);
+}
+
+export async function compileWasmFromUrl(url, {timeoutMs = WASM_FETCH_TIMEOUT_MS} = {}) {
+  if (typeof fetch !== 'function' || typeof WebAssembly === 'undefined') return null;
+  let ctrl = null, timer = null;
+  if (typeof AbortController === 'function' && Number.isFinite(timeoutMs) && timeoutMs > 0) {
+    ctrl = new AbortController();
+    timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  }
+  try {
+    const res = await fetch(url, ctrl ? {signal: ctrl.signal} : undefined);
+    return await compileWasmFromResponse(res);
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+export function createWasmLoader(loadFn, {waitMs = WASM_LOAD_WAIT_MS, retryCooldownMs = WASM_RETRY_COOLDOWN_MS, now = () => Date.now()} = {}) {
+  let cached = null;
+  let inFlight = null;
+  let inFlightTimedOut = false;
+  let consecutiveFailures = 0;
+  let retryAfter = 0;
+
+  function start() {
+    if (cached) return Promise.resolve(cached);
+    if (!inFlight) {
+      const timedOutBeforeSettle = () => inFlightTimedOut;
+      inFlightTimedOut = false;
+      inFlight = Promise.resolve()
+        .then(() => loadFn())
+        .then(mod => {
+          if (typeof WebAssembly !== 'undefined' && mod instanceof WebAssembly.Module) {
+            cached = mod;
+            consecutiveFailures = 0;
+            retryAfter = 0;
+            return mod;
+          }
+          consecutiveFailures++;
+          if (timedOutBeforeSettle() || consecutiveFailures >= 2) {
+            retryAfter = now() + retryCooldownMs;
+          }
+          return null;
+        })
+        .catch(() => {
+          consecutiveFailures++;
+          if (timedOutBeforeSettle() || consecutiveFailures >= 2) {
+            retryAfter = now() + retryCooldownMs;
+          }
+          return null;
+        })
+        .finally(() => {
+          inFlight = null;
+          inFlightTimedOut = false;
+        });
+    }
+    return inFlight;
+  }
+
+  async function get(budgetMs = waitMs) {
+    if (cached) return cached;
+    if (inFlight && inFlightTimedOut) return null;
+    if (!inFlight && retryAfter > now()) return null;
+    const p = start();
+    const limit = Number.isFinite(budgetMs) ? Math.max(0, Math.min(waitMs, Math.floor(budgetMs))) : waitMs;
+    if (limit <= 0) return null;
+    let timer = null;
+    const TIMED_OUT = Symbol('wasm-load-timeout');
+    try {
+      const res = await Promise.race([
+        p,
+        new Promise(resolve => { timer = setTimeout(() => resolve(TIMED_OUT), limit); }),
+      ]);
+      if (res === TIMED_OUT) {
+        inFlightTimedOut = true;
+        return null;
+      }
+      return res;
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
+  }
+
+  return {get, get cached() { return cached; }};
+}
+
+const REQUIRED_EXPORTS = [
+  'tecnai_alloc',
+  'tecnai_dealloc',
+  'tecnai_call',
+  'tecnai_out_ptr',
+  'tecnai_out_len',
+  'tecnai_out_free',
+];
+
+const CRITERION_ALPHA = Object.freeze({
+  '95': '19/20',
+  '99': '99/100',
+  '100': '1',
+});
+
+const ALPHA_LABEL = Object.freeze({
+  '19/20': '95%',
+  '99/100': '99%',
+  '1': '100%',
+});
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+export function isTecnaiWasmModule(module) {
+  if (typeof WebAssembly === 'undefined' || !(module instanceof WebAssembly.Module)) return false;
+  try {
+    return WebAssembly.Module.exports(module).some(e => e.name === 'tecnai_call' && e.kind === 'function');
+  } catch {
+    return false;
+  }
+}
+
+function hasRequiredAbi(inst) {
+  const ex = inst?.exports;
+  if (!(ex?.memory instanceof WebAssembly.Memory)) return false;
+  return REQUIRED_EXPORTS.every(name => typeof ex[name] === 'function');
+}
+
+export function validateTecnaiWasmModule(module, requiredCaps = TECNAI_REQUIRED_CAPS) {
+  if (!isTecnaiWasmModule(module)) return false;
+  const sess = createTecnaiWasmSession(module);
+  try {
+    const caps = sess.capabilities;
+    if (!caps) return false;
+    return requiredCaps.every(cap => caps.has(cap));
+  } catch {
+    return false;
+  } finally {
+    sess.dropInstance();
+  }
+}
+
+export function createTecnaiWasmSession(module, {resetBytes = WASM_RESET_BYTES, now = () => performance.now()} = {}) {
+  let instance = null;
+  let caps = null;
+  let lastMemoryBytes = 0;
+  let activeOnEvent = null;
+
+  function dropInstance() {
+    instance = null;
+  }
+
+  function hostOnEvent(ptr, len) {
+    if (!activeOnEvent || !instance || !(len > 0)) return;
+    try {
+      const ex = instance.exports;
+      const uPtr = ptr >>> 0;
+      const uLen = len >>> 0;
+      const bytes = new Uint8Array(ex.memory.buffer, uPtr, uLen).slice();
+      lastMemoryBytes = ex.memory.buffer.byteLength;
+      const ev = JSON.parse(decoder.decode(bytes));
+      activeOnEvent(ev);
+    } catch {
+    }
+  }
+
+  function ensureInstance() {
+    if (instance) return instance;
+    if (!module || typeof WebAssembly === 'undefined') return null;
+    try {
+      instance = new WebAssembly.Instance(module, {env: {host_now_ms: now, host_on_event: hostOnEvent}});
+    } catch {
+      instance = null;
+      return null;
+    }
+    if (!hasRequiredAbi(instance)) {
+      dropInstance();
+      return null;
+    }
+    if (!caps) {
+      let probe;
+      try {
+        probe = rawCall('--version', '');
+      } catch {
+        dropInstance();
+        return null;
+      }
+      if (probe.trapped || probe.error) {
+        dropInstance();
+        return null;
+      }
+      const info = probe.result;
+      if (info?.name !== 'tecnai-rs' || info.protocol !== TECNAI_REQUIRED_PROTOCOL || !Array.isArray(info.capabilities)) {
+        dropInstance();
+        return null;
+      }
+      caps = new Set(info.capabilities);
+    }
+    return instance;
+  }
+
+  function rawCall(cmd, reqJson, onEvent = null) {
+    const inst = instance;
+    if (!inst) return {error: 'Tecnai Wasm instance not initialized'};
+    const ex = inst.exports;
+    const cmdBytes = encoder.encode(cmd);
+    const reqBytes = encoder.encode(reqJson);
+    let cmdPtr = 0;
+    let reqPtr = 0;
+    const prevOnEvent = activeOnEvent;
+    activeOnEvent = typeof onEvent === 'function' ? onEvent : null;
+    try {
+      if (cmdBytes.length > 0) {
+        cmdPtr = ex.tecnai_alloc(cmdBytes.length) >>> 0;
+        if (cmdPtr === 0) {
+          dropInstance();
+          return {trapped: true};
+        }
+        new Uint8Array(ex.memory.buffer, cmdPtr, cmdBytes.length).set(cmdBytes);
+      }
+      if (reqBytes.length > 0) {
+        reqPtr = ex.tecnai_alloc(reqBytes.length) >>> 0;
+        if (reqPtr === 0) {
+          if (cmdPtr) ex.tecnai_dealloc(cmdPtr, cmdBytes.length);
+          dropInstance();
+          return {trapped: true};
+        }
+        new Uint8Array(ex.memory.buffer, reqPtr, reqBytes.length).set(reqBytes);
+      }
+      const status = ex.tecnai_call(cmdPtr, cmdBytes.length, reqPtr, reqBytes.length);
+      if (cmdPtr) ex.tecnai_dealloc(cmdPtr, cmdBytes.length);
+      if (reqPtr) ex.tecnai_dealloc(reqPtr, reqBytes.length);
+      cmdPtr = 0;
+      reqPtr = 0;
+      const outPtr = ex.tecnai_out_ptr() >>> 0;
+      const outLen = ex.tecnai_out_len() >>> 0;
+      const outCopy = outLen > 0 ? new Uint8Array(ex.memory.buffer, outPtr, outLen).slice() : new Uint8Array(0);
+      ex.tecnai_out_free();
+      lastMemoryBytes = ex.memory.buffer.byteLength;
+      if (lastMemoryBytes > resetBytes) dropInstance();
+      const text = decoder.decode(outCopy);
+      if (status !== 0) return {error: text || `tecnai-wasm error (${status})`};
+      try {
+        return {result: JSON.parse(text)};
+      } catch {
+        dropInstance();
+        return {error: 'invalid tecnai-wasm json response'};
+      }
+    } catch (err) {
+      if (err instanceof WebAssembly.RuntimeError) {
+        dropInstance();
+        return {trapped: true};
+      }
+      try {
+        if (cmdPtr) ex.tecnai_dealloc(cmdPtr, cmdBytes.length);
+        if (reqPtr) ex.tecnai_dealloc(reqPtr, reqBytes.length);
+      } catch {
+        dropInstance();
+      }
+      throw err;
+    } finally {
+      activeOnEvent = prevOnEvent;
+    }
+  }
+
+  function call(cmd, payload, {onEvent = null} = {}) {
+    if (!ensureInstance()) return {unavailable: true};
+    return rawCall(cmd, payload === undefined ? '' : JSON.stringify(payload), onEvent);
+  }
+
+  return {
+    call,
+    dropInstance,
+    get capabilities() { ensureInstance(); return caps; },
+    get hasInstance() { return instance !== null; },
+    get lastMemoryBytes() { return lastMemoryBytes; },
+  };
+}
+
+function wasmStateLimit(opts, capLimit = WASM_MAX_STATES) {
+  const est = Number.isFinite(opts?.maxEstMiB) ? Math.floor(opts.maxEstMiB * 1048576 / 600) : Infinity;
+  const req = Number.isFinite(opts?.maxStates) ? opts.maxStates : Infinity;
+  return Math.max(0, Math.min(capLimit, req, est));
+}
+
+function fmtVal(v) {
+  if (!v) return null;
+  const out = {
+    p: v.p,
+    d: v.d,
+    a: v.a,
+    pNum: typeof v.pNum === 'number' ? v.pNum : toNum(parse(v.p)),
+    dNum: typeof v.dNum === 'number' ? v.dNum : toNum(parse(v.d)),
+    aNum: typeof v.aNum === 'number' ? v.aNum : toNum(parse(v.a)),
+  };
+  if (v.ev != null) {
+    out.ev = String(v.ev);
+    out.evNum = typeof v.evNum === 'number' ? v.evNum : toNum(parse(out.ev));
+  }
+  if (v.floor != null) {
+    out.floor = String(v.floor);
+    out.floorNum = typeof v.floorNum === 'number' ? v.floorNum : toNum(parse(out.floor));
+  }
+  if (v.evIfReached !== undefined) {
+    out.evIfReached = v.evIfReached;
+    out.evIfReachedNum = v.evIfReached == null
+      ? null
+      : (typeof v.evIfReachedNum === 'number' ? v.evIfReachedNum : toNum(parse(String(v.evIfReached))));
+  }
+  return out;
+}
+
+function verifyExactReplay(model, policy, best, playOnLost, playOnLostDrinks, tick) {
+  tick?.();
+  const replay = evalPolicyExact(model, policy);
+  tick?.();
+  if (replay.p !== best.p) throw Error('TECNAI_REPLAY_P');
+  const hasLostNodes = policy.nodes.some(n => n.lost);
+  if (!hasLostNodes) {
+    if (replay.d !== best.d || replay.a !== best.a) throw Error('TECNAI_REPLAY_DA');
+    if (best.ev != null && replay.ev !== best.ev) throw Error('TECNAI_REPLAY_EV');
+    if (best.floor != null && replay.floor !== best.floor) throw Error('TECNAI_REPLAY_FLOOR');
+  } else {
+    if (!playOnLost && (replay.d !== best.d || replay.a !== best.a)) throw Error('TECNAI_REPLAY_DA');
+    if (playOnLost && !playOnLostDrinks && replay.d !== best.d) throw Error('TECNAI_REPLAY_DRINKS');
+  }
+  return replay;
+}
+
+export function buildTecnaiSolveRequest(data, setup, target, opts = {}, {workers = 1, isWasm = true} = {}) {
+  const ir = exportSetupIr(data, setup);
+  const isMax = !opts.criterion || opts.criterion === 'max';
+  const alpha = isMax
+    ? undefined
+    : (Object.hasOwn(CRITERION_ALPHA, opts.criterion) ? CRITERION_ALPHA[opts.criterion] : opts.alpha);
+  const order = Array.isArray(opts.order) ? opts.order : String(opts.order || 'dpa');
+  const extras = Array.isArray(opts.extras) ? opts.extras : [];
+  const alsoMax = !isMax && Boolean(opts.alsoMax ?? opts.both);
+  const playOnLost = opts.playOnLost !== false;
+  const maxMs = Math.max(0, Math.floor(opts.maxMs ?? 150_000));
+  const maxStates = isWasm
+    ? wasmStateLimit(opts, opts.wasmMaxStates ?? WASM_MAX_STATES)
+    : Math.max(0, Math.floor(Math.min(opts.maxStates ?? 20_000_000, Number.isFinite(opts.maxEstMiB) ? Math.floor(opts.maxEstMiB * 1048576 / 600) : Infinity)));
+  const caps = Array.isArray(opts.caps) ? opts.caps : (isWasm ? [...WASM_DEFAULT_CAPS] : undefined);
+  const reqOpts = {
+    criterion: isMax ? 'max' : 'alpha',
+    ...(alpha ? {alpha} : {}),
+    alsoMax,
+    order,
+    extras,
+    beyondGoal: Boolean(opts.beyondGoal),
+    playOnLost,
+    maxMs,
+    maxStates,
+    ...(Number.isFinite(opts.maxEstMiB) ? {maxEstMiB: Math.floor(opts.maxEstMiB)} : {}),
+    ...(Number.isFinite(opts.maxHeapMiB) ? {maxHeapMiB: Math.floor(opts.maxHeapMiB)} : {}),
+    ...(caps ? {caps} : {}),
+    ...(opts.capKeepProv ? {capKeepProv: true} : {}),
+    ...(opts.maxOps !== undefined && opts.maxOps !== null ? {maxOps: opts.maxOps} : {}),
+  };
+  return {
+    ir,
+    target,
+    ...(Number.isSafeInteger(workers) && workers > 0 ? {workers} : {}),
+    opts: reqOpts,
+  };
+}
+
+export function finishTecnaiSolve(data, setup, target, native, opts = {}, {solverLabel = 'Tecnai Wasm', start, tick, wasmMemoryBytes = null} = {}) {
+  if (!native || (native.status !== 'complete' && native.status !== 'provisional')) {
+    return null;
+  }
+  tick?.();
+  const isMax = !opts.criterion || opts.criterion === 'max';
+  const alsoMax = !isMax && Boolean(opts.alsoMax ?? opts.both);
+  const playOnLost = opts.playOnLost !== false;
+  const orderStr = Array.isArray(opts.order) ? opts.order.join('') : String(opts.order || 'dpa');
+  const playOnLostDrinks = opts.playOnLostDrinks ?? !orderStr.startsWith('d');
+  const planMaxOps = Number.isSafeInteger(native.stats?.maxOps) && native.stats.maxOps > 0
+    ? native.stats.maxOps
+    : (opts.maxOps ?? 96);
+
+  const model = {...tecnaiModel(data, setup, target, {canonicalOrder: true}), data};
+
+  let maxPolicy = null;
+  let maxReplay = null;
+  const maxBest = fmtVal(native.maxBest);
+  if (alsoMax && maxBest) {
+    if (!Array.isArray(native.maxPolicyPlan)) throw Error('TECNAI_MISSING_MAX_PLAN');
+    maxPolicy = materialize(model, native.maxPolicyPlan, planMaxOps, tick);
+    maxReplay = verifyExactReplay(model, maxPolicy, maxBest, playOnLost, playOnLostDrinks, tick);
+  }
+
+  let best = fmtVal(native.best);
+  let policy = null;
+  let replay = null;
+  if (best) {
+    const canReuseMax = Boolean(
+      native.alphaSameAsMax
+      && maxPolicy
+      && maxBest
+      && best.p === maxBest.p
+      && best.d === maxBest.d
+      && best.a === maxBest.a
+      && (best.ev ?? null) === (maxBest.ev ?? null)
+      && (best.floor ?? null) === (maxBest.floor ?? null)
+    );
+    if (canReuseMax) {
+      policy = maxPolicy;
+      replay = maxReplay;
+    } else if (Array.isArray(native.policyPlan)) {
+      policy = materialize(model, native.policyPlan, planMaxOps, tick);
+      replay = verifyExactReplay(model, policy, best, playOnLost, playOnLostDrinks, tick);
+    } else if (!alsoMax) {
+      throw Error('TECNAI_MISSING_PLAN');
+    } else {
+      throw Error('TECNAI_ALPHA_POLICY_MISMATCH');
+    }
+  } else if (!alsoMax && maxBest && Array.isArray(native.maxPolicyPlan)) {
+    best = maxBest;
+    policy = materialize(model, native.maxPolicyPlan, planMaxOps, tick);
+    replay = verifyExactReplay(model, policy, best, playOnLost, playOnLostDrinks, tick);
+  }
+
+  if (!best && !(alsoMax && maxBest)) {
+    throw Error('TECNAI_NO_ANSWER');
+  }
+  tick();
+
+  let tableRows = null;
+  if (Array.isArray(native.tableRows) && native.tableRows.length > 0) {
+    const rootActs = target > model.root.score ? model.choices(model.root) : [];
+    tableRows = native.tableRows.map(row => {
+      const rb = fmtVal(row.best);
+      let nextChoice = null;
+      if (rb && row.nextAction !== null && row.nextAction !== undefined) {
+        const act = rootActs[row.nextAction];
+        if (!act) throw Error('TECNAI_TABLE_ACTION');
+        nextChoice = act.raw ?? act;
+      }
+      return {
+        alpha: ALPHA_LABEL[row.alpha] ?? row.alpha,
+        alphaRat: row.alpha,
+        best: rb,
+        nextChoice,
+      };
+    });
+  }
+
+  const horizonFree = Boolean(native.horizonFree);
+  const isProvisional = native.status === 'provisional' || native.kind === 'provisional';
+  const kind = isProvisional
+    ? 'provisional'
+    : (!horizonFree && (native.kind === 'optimal' || !native.kind))
+      ? 'restricted'
+      : (native.kind || 'optimal');
+  const optimalityProven = !isProvisional && Boolean(native.optimalityProven) && horizonFree;
+  const kindLabel = kind === 'optimal'
+    ? '最適（証明済み）'
+    : kind === 'provisional'
+      ? '暫定（検証済みの方策、最適は未証明）'
+      : '操作数上限内の最良';
+  const proven = kind === 'provisional'
+    ? ((best?.p === '1' || maxBest?.p === '1')
+      ? '達成率 100% は最大（証明済み）。E[D]・E[A] の最適は未証明'
+      : '証明できた範囲なし（暫定の達成率が最大かは未証明）')
+    : '';
+
+  const stats = {
+    ...(native.stats || {}),
+    elapsedMs: performance.now() - start,
+    ...(wasmMemoryBytes !== null ? {wasmMemoryBytes} : {}),
+  };
+
+  return {
+    model,
+    result: {
+      status: native.status,
+      solver: solverLabel,
+      kind,
+      kindLabel,
+      optimalityProven,
+      horizonFree,
+      scope: kind === 'restricted' ? '操作数上限内の最良' : '',
+      proven,
+      ...(native.alpha ? {alpha: native.alpha} : {}),
+      feasible: Boolean(native.feasible),
+      ...(!isMax ? {meetsAlpha: Boolean(native.feasible)} : {}),
+      ...(native.pMaxWithinHorizon != null ? {pMaxWithinHorizon: native.pMaxWithinHorizon} : {}),
+      best,
+      extract: policy ? () => policy : null,
+      policy,
+      replay,
+      ...(alsoMax && maxBest
+        ? {
+            maxResult: {
+              best: maxBest,
+              extract: maxPolicy ? () => maxPolicy : null,
+              policy: maxPolicy,
+              replay: maxReplay,
+              solver: solverLabel,
+            },
+          }
+        : {}),
+      ...(tableRows ? {tableRows} : {}),
+      ...(Array.isArray(native.trials) ? {trials: native.trials} : {}),
+      stats,
+    },
+  };
+}
+
+export function finishTecnaiBeyondGoal(data, setup, target, native, opts = {}, {solverLabel = 'Tecnai Wasm', start, tick, wasmMemoryBytes = null} = {}) {
+  if (!native || (native.status !== 'complete' && native.status !== 'provisional')) {
+    return null;
+  }
+  tick?.();
+  if (!native.best || !Array.isArray(native.policyPlan)) {
+    throw Error('TECNAI_BEYOND_MISSING_PLAN');
+  }
+  const planMaxOps = Number.isSafeInteger(native.stats?.maxOps) && native.stats.maxOps > 0
+    ? native.stats.maxOps
+    : (opts.maxOps ?? 24);
+
+  const model = {...tecnaiModel(data, setup, target, {canonicalOrder: true}), data};
+  const policy = materialize(model, native.policyPlan, planMaxOps, tick, true);
+  tick?.();
+  const replay = evalPolicyExact(model, policy);
+  tick?.();
+  if (replay.p !== native.best.p || replay.ev !== native.best.ev || replay.floor !== native.best.floor) {
+    throw Error('TECNAI_BEYOND_MISMATCH ' + JSON.stringify({
+      native: {p: native.best.p, ev: native.best.ev, floor: native.best.floor},
+      replay: {p: replay.p, ev: replay.ev, floor: replay.floor},
+    }));
+  }
+
+  const reached = new Map();
+  function reachedScore(state, id) {
+    if (reached.has(id)) return reached.get(id);
+    tick();
+    const node = policy.nodes[id];
+    let value = ZERO;
+    if (node.choice === null) {
+      if (state.score >= target) value = R(state.score);
+    } else {
+      const key = JSON.stringify(node.choice);
+      const action = model.choices(state).find(a => JSON.stringify(a.raw ?? a) === key);
+      if (!action) throw Error('TECNAI_BEYOND_ACTION');
+      model.branches(state, action).forEach((b, i) => {
+        value = add(value, mul(b.p, reachedScore(b.s, node.edges[i].next)));
+      });
+    }
+    reached.set(id, value);
+    return value;
+  }
+  const joint = replay.pRat.n ? reachedScore(model.root, policy.root) : null;
+  const conditional = joint && R(joint.n * replay.pRat.d, joint.d * replay.pRat.n);
+  const evIfReached = conditional ? str(conditional) : null;
+  if (native.best.evIfReached !== undefined && native.best.evIfReached !== evIfReached) {
+    throw Error('TECNAI_BEYOND_REACH_MISMATCH');
+  }
+  tick();
+
+  const isProvisional = native.status === 'provisional' || native.kind === 'provisional';
+  const dropped = native.stats?.dropped || 0;
+  const horizonCut = native.stats?.horizonCut || 0;
+  const horizonFree = Boolean(native.horizonFree) && horizonCut === 0;
+  const exact = !isProvisional && dropped === 0 && horizonFree;
+  const kind = isProvisional ? 'provisional' : (exact ? 'optimal' : 'restricted');
+  const {p, pNum, d, dNum, a, aNum, ev, floor} = replay;
+  const stats = {
+    ...(native.stats || {}),
+    policyNodes: policy.nodes.length,
+    elapsedMs: performance.now() - start,
+    ...(wasmMemoryBytes !== null ? {wasmMemoryBytes} : {}),
+  };
+
+  return {
+    status: native.status,
+    kind,
+    optimalityProven: exact,
+    horizonFree,
+    kindLabel: exact
+      ? '最適（証明済み）'
+      : isProvisional
+        ? '暫定（検証済みの方策、最適は未証明）'
+        : '操作数上限内の最良',
+    scope: exact
+      ? '上限なしでも最適（操作数の上限で切った状態は0件）'
+      : dropped
+        ? `層の上限で ${dropped} 状態を展開しなかった範囲での最良`
+        : `操作数の上限の範囲での最適（上限で切った状態 ${horizonCut} 件）`,
+    objective: 'beyondGoal',
+    solver: solverLabel,
+    best: {
+      p,
+      pNum,
+      d,
+      dNum,
+      a,
+      aNum,
+      ev,
+      evNum: toNum(parse(ev)),
+      floor,
+      floorNum: Number(floor),
+      evIfReached,
+      evIfReachedNum: conditional ? toNum(conditional) : null,
+    },
+    extract: () => policy,
+    model,
+    ...(Array.isArray(native.trials) ? {trials: native.trials} : {}),
+    stats,
+  };
+}
+
+export function tryTecnaiWasmSolve(session, data, setup, target, opts = {}) {
+  if (!session || !Number.isSafeInteger(target) || opts.loopTab) {
+    return {fallback: true, trapped: false};
+  }
+  if (opts.beyondGoal) {
+    const bg = tryTecnaiWasmBeyondGoal(session, data, setup, target, opts);
+    if (bg.fallback) return bg;
+    return {fallback: false, trapped: false, model: bg.result.model, result: bg.result};
+  }
+  const start = performance.now();
+  const maxMs = Math.max(0, Math.floor(opts.maxMs ?? 150_000));
+  const deadline = start + maxMs;
+  const tick = () => { if (performance.now() >= deadline) throw Error('TIME_LIMIT'); };
+  try {
+    tick();
+    const caps = session.capabilities;
+    if (!caps || !caps.has('solve-aegis')) {
+      session.dropInstance();
+      return {fallback: true, trapped: false};
+    }
+    const req = buildTecnaiSolveRequest(data, setup, target, {...opts, maxMs}, {workers: 1, isWasm: true});
+    const leftMs = Math.floor(deadline - performance.now());
+    if (leftMs <= 0) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: 'TIME_LIMIT'};
+    }
+    const replayReserve = Math.min(300, Math.floor(leftMs * 0.1));
+    req.opts.maxMs = Math.max(1, leftMs - replayReserve);
+    const canStream = Boolean((opts.onUpdate || opts.onProgress) && caps.has('stream-updates'));
+    if (canStream) req.stream = true;
+    const onEvent = canStream ? ev => {
+      if (!ev || typeof ev !== 'object' || performance.now() >= deadline) return;
+      if (ev.type === 'progress' && typeof ev.stage === 'string') {
+        opts.onProgress?.(ev.stage, Math.max(0, performance.now() - start));
+        return;
+      }
+      if (ev.type === 'update' && ev.outcome && opts.onUpdate) {
+        try {
+          tick();
+          const verified = finishTecnaiSolve(data, setup, target, ev.outcome, opts, {
+            solverLabel: 'Tecnai Wasm',
+            start,
+            tick,
+            wasmMemoryBytes: session.lastMemoryBytes,
+          });
+          if (!verified || performance.now() >= deadline) return;
+          opts.onUpdate(verified);
+        } catch {
+        }
+      }
+    } : null;
+    const callRes = session.call('solve-aegis', req, {onEvent});
+    if (callRes.trapped) return {fallback: true, trapped: true};
+    if (callRes.unavailable) return {fallback: true, trapped: false};
+    if (callRes.error) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: callRes.error};
+    }
+    tick();
+    const native = callRes.result;
+    if (!native || (native.status !== 'complete' && native.status !== 'provisional')) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: native?.reason};
+    }
+    const done = finishTecnaiSolve(data, setup, target, native, opts, {
+      solverLabel: 'Tecnai Wasm',
+      start,
+      tick,
+      wasmMemoryBytes: session.lastMemoryBytes,
+    });
+    if (!done) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: native?.reason};
+    }
+    return {fallback: false, trapped: false, model: done.model, result: done.result};
+  } catch (e) {
+    session.dropInstance();
+    return {fallback: true, trapped: false, reason: String(e?.message || e)};
+  }
+}
+
+export function tryTecnaiWasmBeyondGoal(session, data, setup, target, opts = {}) {
+  if (!session || !Number.isSafeInteger(target) || opts.loopTab) {
+    return {fallback: true, trapped: false};
+  }
+  const start = performance.now();
+  const maxMs = Math.max(0, Math.floor(opts.maxMs ?? 150_000));
+  const deadline = start + maxMs;
+  const tick = () => { if (performance.now() >= deadline) throw Error('TIME_LIMIT'); };
+  try {
+    tick();
+    const caps = session.capabilities;
+    if (!caps || !caps.has('solve-beyond-goal')) {
+      session.dropInstance();
+      return {fallback: true, trapped: false};
+    }
+    const req = buildTecnaiSolveRequest(data, setup, target, {...opts, beyondGoal: true, maxMs}, {workers: 1, isWasm: true});
+    const leftMs = Math.floor(deadline - performance.now());
+    if (leftMs <= 0) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: 'TIME_LIMIT'};
+    }
+    const replayReserve = Math.min(300, Math.floor(leftMs * 0.1));
+    req.opts.maxMs = Math.max(1, leftMs - replayReserve);
+    const canStream = Boolean((opts.onUpdate || opts.onProgress) && caps.has('stream-updates'));
+    if (canStream) req.stream = true;
+    const onEvent = canStream ? ev => {
+      if (!ev || typeof ev !== 'object' || performance.now() >= deadline) return;
+      if (ev.type === 'progress' && typeof ev.stage === 'string') {
+        opts.onProgress?.(ev.stage, Math.max(0, performance.now() - start));
+        return;
+      }
+      if (ev.type === 'update' && ev.outcome && opts.onUpdate) {
+        try {
+          tick();
+          const verified = finishTecnaiBeyondGoal(data, setup, target, ev.outcome, opts, {
+            solverLabel: 'Tecnai Wasm',
+            start,
+            tick,
+            wasmMemoryBytes: session.lastMemoryBytes,
+          });
+          if (!verified || performance.now() >= deadline) return;
+          opts.onUpdate(verified);
+        } catch {
+        }
+      }
+    } : null;
+    const callRes = session.call('solve-beyond-goal', req, {onEvent});
+    if (callRes.trapped) return {fallback: true, trapped: true};
+    if (callRes.unavailable) return {fallback: true, trapped: false};
+    if (callRes.error) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: callRes.error};
+    }
+    tick();
+    const native = callRes.result;
+    if (!native || (native.status !== 'complete' && native.status !== 'provisional')) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: native?.reason};
+    }
+    const result = finishTecnaiBeyondGoal(data, setup, target, native, opts, {
+      solverLabel: 'Tecnai Wasm',
+      start,
+      tick,
+      wasmMemoryBytes: session.lastMemoryBytes,
+    });
+    if (!result) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: native?.reason};
+    }
+    return {fallback: false, trapped: false, result};
+  } catch (e) {
+    session.dropInstance();
+    return {fallback: true, trapped: false, reason: String(e?.message || e)};
+  }
+}
+
+export function tryTecnaiWasmNoDrink(
+  session,
+  data,
+  setup,
+  target,
+  {maxMs = 150_000, maxStates = WASM_MAX_STATES, wasmMaxStates = WASM_MAX_STATES, maxEstMiB, maxHeapMiB} = {},
+) {
+  if (!session || !Number.isSafeInteger(target)) {
+    return {fallback: true, trapped: false};
+  }
+  const start = performance.now();
+  const limitMs = Math.max(0, Math.floor(maxMs));
+  const deadline = start + limitMs;
+  const tick = () => { if (performance.now() >= deadline) throw Error('TIME_LIMIT'); };
+  try {
+    tick();
+    const caps = session.capabilities;
+    if (!caps || !caps.has('solve-aegis')) {
+      session.dropInstance();
+      return {fallback: true, trapped: false};
+    }
+    const cleanSetup = {...setup, drinks: []};
+    const req = buildTecnaiSolveRequest(
+      data,
+      cleanSetup,
+      target,
+      {
+        criterion: 'max',
+        order: 'pa',
+        extras: [],
+        playOnLost: false,
+        maxMs: limitMs,
+        maxStates: Math.min(maxStates, wasmMaxStates),
+        ...(Number.isFinite(maxEstMiB) ? {maxEstMiB} : {}),
+        ...(Number.isFinite(maxHeapMiB) ? {maxHeapMiB} : {}),
+      },
+      {workers: 1, isWasm: true},
+    );
+    const leftMs = Math.floor(deadline - performance.now());
+    if (leftMs <= 0) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: 'TIME_LIMIT'};
+    }
+    const replayReserve = Math.min(200, Math.floor(leftMs * 0.1));
+    req.opts.maxMs = Math.max(1, leftMs - replayReserve);
+    const callRes = session.call('solve-aegis', req);
+    if (callRes.trapped) return {fallback: true, trapped: true};
+    if (callRes.unavailable) return {fallback: true, trapped: false};
+    if (callRes.error) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: callRes.error};
+    }
+    tick();
+    const native = callRes.result;
+    if (!native || native.status !== 'complete' || !native.best || !native.horizonFree || !Array.isArray(native.policyPlan)) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: native?.reason || 'TECNAI_NODRINK_MISSING_PLAN'};
+    }
+    const planMaxOps = Number.isSafeInteger(native.stats?.maxOps) && native.stats.maxOps > 0 ? native.stats.maxOps : 96;
+    const model = tecnaiModel(data, cleanSetup, target, {canonicalOrder: true});
+    const policy = materialize(model, native.policyPlan, planMaxOps, tick);
+    tick();
+    const replay = evalPolicyExact(model, policy);
+    tick();
+    if (replay.p !== native.best.p) throw Error('TECNAI_NODRINK_REPLAY');
+    return {
+      fallback: false,
+      trapped: false,
+      result: {
+        best: {...native.best, pNum: toNum(parse(native.best.p))},
+        kind: 'optimal',
+        solver: 'Tecnai Wasm',
+      },
+    };
+  } catch (e) {
+    session.dropInstance();
+    return {fallback: true, trapped: false, reason: String(e?.message || e)};
+  }
+}
+
+export function verifyTecnaiTableRows(data, setup, target, native, opts = {}, tick = null) {
+  if (typeof opts === 'function') {
+    tick = opts;
+    opts = {};
+  }
+  const checkTick = typeof tick === 'function' ? tick : () => {};
+  checkTick();
+  if (!native || native.status !== 'complete' || !Array.isArray(native.tableRows) || native.tableRows.length === 0) {
+    return null;
+  }
+  const playOnLost = opts.playOnLost !== false;
+  const orderStr = Array.isArray(opts.order) ? opts.order.join('') : String(opts.order || 'dpa');
+  const playOnLostDrinks = opts.playOnLostDrinks ?? !orderStr.startsWith('d');
+  const planMaxOps = Number.isSafeInteger(native.stats?.maxOps) && native.stats.maxOps > 0
+    ? native.stats.maxOps
+    : (opts.maxOps ?? 96);
+
+  const model = {...tecnaiModel(data, setup, target, {canonicalOrder: true}), data};
+  const verifiedBest = fmtVal(native.best);
+  if (verifiedBest) {
+    if (!Array.isArray(native.policyPlan)) throw Error('TECNAI_TABLE_MISSING_PLAN');
+    const policy = materialize(model, native.policyPlan, planMaxOps, checkTick);
+    verifyExactReplay(model, policy, verifiedBest, playOnLost, playOnLostDrinks, checkTick);
+  }
+
+  const rootActs = target > model.root.score ? model.choices(model.root) : [];
+  const tableRows = native.tableRows.map(row => {
+    checkTick();
+    const rb = fmtVal(row.best);
+    if (!verifiedBest && rb) throw Error('TECNAI_TABLE_INFEASIBLE_MISMATCH');
+    if (verifiedBest && row.alpha === '19/20') {
+      if (!rb || rb.p !== verifiedBest.p || rb.d !== verifiedBest.d || rb.a !== verifiedBest.a) {
+        throw Error('TECNAI_TABLE_BEST_MISMATCH');
+      }
+    }
+    let nextChoice = null;
+    if (rb && row.nextAction !== null && row.nextAction !== undefined) {
+      const act = rootActs[row.nextAction];
+      if (!act) throw Error('TECNAI_TABLE_ACTION');
+      nextChoice = act.raw ?? act;
+    }
+    return {
+      alpha: ALPHA_LABEL[row.alpha] ?? row.alpha,
+      alphaRat: row.alpha,
+      best: rb,
+      nextChoice,
+    };
+  });
+  const horizonFree = Boolean(native.horizonFree);
+  const kind = !horizonFree && (native.kind === 'optimal' || !native.kind)
+    ? 'restricted'
+    : (native.kind || 'optimal');
+  return {model, tableRows, kind, horizonFree};
+}
+
+export function tryTecnaiWasmStage(session, data, setup, target, opts = {}) {
+  if (!session || !Number.isSafeInteger(target) || opts.loopTab) {
+    return {fallback: true, trapped: false};
+  }
+  const stageKind = opts.stageKind || 'cap';
+  if (opts.beyondGoal) {
+    if (stageKind === 'exact') {
+      const bg = tryTecnaiWasmBeyondGoal(session, data, setup, target, {...opts, caps: []});
+      if (bg.fallback) return bg;
+      return {fallback: false, trapped: false, model: bg.result.model, result: bg.result};
+    }
+    const start = performance.now();
+    const maxMs = Math.max(0, Math.floor(opts.maxMs ?? 150_000));
+    const deadline = start + maxMs;
+    const tick = () => { if (performance.now() >= deadline) throw Error('TIME_LIMIT'); };
+    try {
+      tick();
+      const caps = session.capabilities;
+      if (!caps || !caps.has('solve-beyond-goal')) {
+        session.dropInstance();
+        return {fallback: true, trapped: false};
+      }
+      const req = buildTecnaiSolveRequest(
+        data,
+        setup,
+        target,
+        {...opts, beyondGoal: true, maxMs, maxStates: 1},
+        {workers: 1, isWasm: true},
+      );
+      req.opts.growthLimit = 1;
+      const leftMs = Math.floor(deadline - performance.now());
+      if (leftMs <= 0) {
+        session.dropInstance();
+        return {fallback: true, trapped: false, reason: 'TIME_LIMIT'};
+      }
+      const replayReserve = Math.min(300, Math.floor(leftMs * 0.1));
+      req.opts.maxMs = Math.max(1, leftMs - replayReserve);
+      const canStream = Boolean((opts.onUpdate || opts.onProgress) && caps.has('stream-updates'));
+      if (canStream) req.stream = true;
+      const onEvent = canStream ? ev => {
+        if (!ev || typeof ev !== 'object' || performance.now() >= deadline) return;
+        if (ev.type === 'progress' && typeof ev.stage === 'string') {
+          opts.onProgress?.(ev.stage, Math.max(0, performance.now() - start));
+          return;
+        }
+        if (ev.type === 'update' && ev.outcome && opts.onUpdate) {
+          try {
+            tick();
+            const verified = finishTecnaiBeyondGoal(data, setup, target, ev.outcome, opts, {
+              solverLabel: 'Tecnai Wasm',
+              start,
+              tick,
+              wasmMemoryBytes: session.lastMemoryBytes,
+            });
+            if (!verified || performance.now() >= deadline) return;
+            opts.onUpdate(verified);
+          } catch {
+          }
+        }
+      } : null;
+      const callRes = session.call('solve-beyond-goal', req, {onEvent});
+      if (callRes.trapped) return {fallback: true, trapped: true};
+      if (callRes.unavailable) return {fallback: true, trapped: false};
+      if (callRes.error) {
+        session.dropInstance();
+        return {fallback: true, trapped: false, reason: callRes.error};
+      }
+      tick();
+      const native = callRes.result;
+      if (!native || (native.status !== 'complete' && native.status !== 'provisional')) {
+        session.dropInstance();
+        return {fallback: true, trapped: false, reason: native?.reason};
+      }
+      const result = finishTecnaiBeyondGoal(data, setup, target, native, opts, {
+        solverLabel: 'Tecnai Wasm',
+        start,
+        tick,
+        wasmMemoryBytes: session.lastMemoryBytes,
+      });
+      if (!result) {
+        session.dropInstance();
+        return {fallback: true, trapped: false, reason: native?.reason};
+      }
+      return {fallback: false, trapped: false, model: result.model, result};
+    } catch (e) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: String(e?.message || e)};
+    }
+  }
+
+  if (stageKind === 'exact') {
+    return tryTecnaiWasmSolve(session, data, setup, target, {...opts, caps: []});
+  }
+
+  const start = performance.now();
+  const maxMs = Math.max(0, Math.floor(opts.maxMs ?? 150_000));
+  const deadline = start + maxMs;
+  const tick = () => { if (performance.now() >= deadline) throw Error('TIME_LIMIT'); };
+  try {
+    tick();
+    const caps = session.capabilities;
+    if (!caps || !caps.has('solve-tomahawk')) {
+      session.dropInstance();
+      return {fallback: true, trapped: false};
+    }
+    const isMax = !opts.criterion || opts.criterion === 'max';
+    const frontierEps = isMax ? 0 : (opts.frontierEps ?? 1e-3);
+    const req = buildTecnaiSolveRequest(
+      data,
+      setup,
+      target,
+      {...opts, maxMs, maxOps: opts.maxOps ?? 24},
+      {workers: 1, isWasm: true},
+    );
+    delete req.opts.caps;
+    req.opts.layerCap = opts.layerCap ?? 20_000;
+    req.opts.frontierEps = frontierEps;
+    req.opts.tableAlphas = !isMax;
+    req.opts.withSameEval = false;
+    if (opts.heatEst) req.opts.heatEst = opts.heatEst;
+    const leftMs = Math.floor(deadline - performance.now());
+    if (leftMs <= 0) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: 'TIME_LIMIT'};
+    }
+    const replayReserve = Math.min(300, Math.floor(leftMs * 0.1));
+    req.opts.maxMs = Math.max(1, leftMs - replayReserve);
+    const callRes = session.call('solve-tomahawk', req);
+    if (callRes.trapped) return {fallback: true, trapped: true};
+    if (callRes.unavailable) return {fallback: true, trapped: false};
+    if (callRes.error) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: callRes.error};
+    }
+    tick();
+    const native = callRes.result;
+    if (!native || (native.status !== 'complete' && native.status !== 'provisional')) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: native?.reason};
+    }
+    const dropped = native.stats?.dropped ?? 0;
+    const exactWin = Boolean(
+      native.status === 'complete'
+      && native.optimalityProven
+      && native.horizonFree
+      && dropped === 0
+      && frontierEps === 0,
+    );
+    const label = opts.stageLabel || `Tomahawk（層の上限 ${req.opts.layerCap}）`;
+    const trial = {
+      solver: exactWin ? `${label}・上限に当たらず完了` : label,
+      status: native.status,
+      reason: native.reason || null,
+      ms: Math.round(performance.now() - start),
+      ...(native.best ? {best: [native.best.p, native.best.d, native.best.a]} : {}),
+    };
+    const normalized = exactWin
+      ? {...native, trials: [trial]}
+      : {...native, status: 'provisional', kind: 'provisional', optimalityProven: false, trials: [trial]};
+    const done = finishTecnaiSolve(data, setup, target, normalized, opts, {
+      solverLabel: 'Tecnai Wasm',
+      start,
+      tick,
+      wasmMemoryBytes: session.lastMemoryBytes,
+    });
+    if (!done) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: native?.reason};
+    }
+    return {fallback: false, trapped: false, model: done.model, result: done.result};
+  } catch (e) {
+    session.dropInstance();
+    return {fallback: true, trapped: false, reason: String(e?.message || e)};
+  }
+}
+
+export function tryTecnaiWasmTable(session, data, setup, target, opts = {}) {
+  if (!session || !Number.isSafeInteger(target) || opts.loopTab) {
+    return {fallback: true, trapped: false};
+  }
+  const start = performance.now();
+  const maxMs = Math.max(0, Math.floor(opts.maxMs ?? 150_000));
+  const deadline = start + maxMs;
+  const tick = () => { if (performance.now() >= deadline) throw Error('TIME_LIMIT'); };
+  try {
+    tick();
+    const caps = session.capabilities;
+    if (!caps || !caps.has('solve-tomahawk')) {
+      session.dropInstance();
+      return {fallback: true, trapped: false};
+    }
+    const req = buildTecnaiSolveRequest(
+      data,
+      setup,
+      target,
+      {
+        criterion: '95',
+        alsoMax: false,
+        order: opts.order || 'dpa',
+        extras: opts.extras || [],
+        playOnLost: opts.playOnLost !== false,
+        maxMs,
+        maxStates: opts.maxStates,
+        maxEstMiB: opts.maxEstMiB,
+        maxHeapMiB: opts.maxHeapMiB,
+        wasmMaxStates: opts.wasmMaxStates,
+        ...(opts.maxOps !== undefined && opts.maxOps !== null ? {maxOps: opts.maxOps} : {}),
+      },
+      {workers: 1, isWasm: true},
+    );
+    delete req.opts.caps;
+    req.opts.tableAlphas = true;
+    req.opts.withSameEval = false;
+    if (opts.maxOps === undefined || opts.maxOps === null) {
+      req.opts.autoHorizon = true;
+      req.opts.horizonSteps = [24, 48, 96];
+    }
+    const estMem = Number.isFinite(opts.maxEstMiB) && Number.isFinite(opts.maxHeapMiB)
+      ? Math.min(opts.maxEstMiB, opts.maxHeapMiB)
+      : (Number.isFinite(opts.maxEstMiB) ? opts.maxEstMiB : opts.maxHeapMiB);
+    const byMem = Number.isFinite(estMem) ? Math.floor(estMem * 1048576 / 600) : Infinity;
+    const growthLimit = Math.min(req.opts.maxStates, byMem);
+    if (Number.isFinite(growthLimit)) req.opts.growthLimit = Math.max(0, growthLimit);
+    const leftMs = Math.floor(deadline - performance.now());
+    if (leftMs <= 0) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: 'TIME_LIMIT'};
+    }
+    const replayReserve = Math.min(200, Math.floor(leftMs * 0.1));
+    req.opts.maxMs = Math.max(1, leftMs - replayReserve);
+    const callRes = session.call('solve-tomahawk', req);
+    if (callRes.trapped) return {fallback: true, trapped: true};
+    if (callRes.unavailable) return {fallback: true, trapped: false};
+    if (callRes.error) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: callRes.error};
+    }
+    const verified = verifyTecnaiTableRows(data, setup, target, callRes.result, opts, tick);
+    if (!verified) {
+      session.dropInstance();
+      return {fallback: true, trapped: false, reason: callRes.result?.reason || 'INCOMPLETE'};
+    }
+    return {fallback: false, trapped: false, ...verified};
+  } catch (e) {
+    session.dropInstance();
+    return {fallback: true, trapped: false, reason: String(e?.message || e)};
+  }
+}

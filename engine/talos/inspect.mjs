@@ -1,5 +1,5 @@
-import {createEngine as createTalos} from './engine.mjs?v=1.25.1';
-import {createEngine as createTecnai} from './tecnai.mjs?v=1.25.1';
+import {createEngine as createTalos} from './engine.mjs?v=1.26.0-beta.1';
+import {createEngine as createTecnai} from './tecnai.mjs?v=1.26.0-beta.1';
 const frac=s=>{const [n,d='1']=String(s).split('/');return Number(n)/Number(d);};
 function perms(a){const out=[];const cnt=new Map();for(const v of a)cnt.set(v,(cnt.get(v)||0)+1);const ks=[...cnt.keys()].sort();const cur=[];
   (function f(){if(cur.length===a.length){out.push(cur.slice());return;}for(const k of ks){const n=cnt.get(k);if(!n)continue;cnt.set(k,n-1);cur.push(k);f();cur.pop();cnt.set(k,n);}})();return out;}

@@ -1,8 +1,8 @@
-import {D, LIFE_TIMES} from './data.js?v=1.25.1';
-import {S, save, uid, newDeck, newPhase} from './store.js?v=1.25.1';
-import {buildSetup} from './setup.js?v=1.25.1';
-import {itemsFor} from './run.js?v=1.25.1';
-import {h, toast} from './ui.js?v=1.25.1';
+import {D, LIFE_TIMES} from './data.js?v=1.26.0-beta.1';
+import {S, save, uid, newDeck, newPhase} from './store.js?v=1.26.0-beta.1';
+import {buildSetup} from './setup.js?v=1.26.0-beta.1';
+import {itemsFor} from './run.js?v=1.26.0-beta.1';
+import {h, toast} from './ui.js?v=1.26.0-beta.1';
 
 export function parseReport(text) {
   const i = text.indexOf('{');

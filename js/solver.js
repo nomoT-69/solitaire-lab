@@ -1,88 +1,122 @@
-import {D} from './data.js?v=1.25.1';
-import {compileWasmFromUrl, createWasmLoader} from '../engine/hekaton/wasm-bridge.mjs?v=1.25.1';
-import {isFrontierObjective, isMaxOnlyLex} from '../engine/hekaton/spec.mjs?v=1.25.1';
+import {D} from './data.js?v=1.26.0-beta.1';
+import {compileWasmFromUrl, createWasmLoader, validateTecnaiWasmModule} from '../engine/tecnai-rs/wasm-bridge.mjs?v=1.26.0-beta.1';
+import {createWorkerPool} from './worker-pool.js?v=1.26.0-beta.1';
 
-const WASM_URL = new URL('../engine/hekaton/hekaton.wasm?v=1.25.1', import.meta.url);
-const wasmLoader = createWasmLoader(() => compileWasmFromUrl(WASM_URL));
-function getWasmModule(maxMs) {
+const TECNAI_WASM_URL = new URL('../engine/tecnai-rs/tecnai.wasm?v=1.26.0-beta.1', import.meta.url);
+const tecnaiWasmLoader = createWasmLoader(async () => {
+  const mod = await compileWasmFromUrl(TECNAI_WASM_URL);
+  return mod && validateTecnaiWasmModule(mod) ? mod : null;
+});
+function getTecnaiWasmModule(maxMs) {
   if (globalThis.PC_MODE) return Promise.resolve(null);
   const waitCap = Number.isFinite(maxMs) ? Math.floor(maxMs / 4) : undefined;
-  return wasmLoader.get(waitCap);
-}
-function postWithWasm(w, msg, wasmModule) {
-  if (!wasmModule) { w.postMessage(msg); return; }
-  try { w.postMessage({...msg, wasmModule}); }
-  catch { w.postMessage(msg); }
+  return tecnaiWasmLoader.get(waitCap);
 }
 
 class PcWorker {
-  constructor() {
-    this.chain = fetch(PC_BASE() + '__pc/new', {method: 'POST'}).then(r => r.json()).then(({id}) => {
-      this.id = id;
-      this.es = new EventSource(PC_BASE() + '__pc/events?id=' + id);
-      this.es.onmessage = e => this.onmessage?.({data: JSON.parse(e.data)});
-      this.es.onerror = () => { if (!this.dead && this.es.readyState === 2) this.onerror?.({message: 'PC の計算とのつながりが切れました（サーバーを閉じましたか？）'}); };
-    }).catch(e => this.onerror?.({message: 'PC の計算につなげません：' + e.message}));
+  constructor(role = 'main') {
+    this.role = role;
+    this.dead = false;
+    this.id = null;
+    this.es = null;
+    this.idPromise = fetch(PC_BASE() + '__pc/new', {method: 'POST'})
+      .then(r => r.json())
+      .then(({id}) => {
+        this.id = id;
+        if (this.dead) {
+          fetch(PC_BASE() + '__pc/kill?id=' + id, {method: 'POST'}).catch(() => {});
+          return null;
+        }
+        this.es = new EventSource(PC_BASE() + '__pc/events?id=' + id);
+        this.es.onmessage = e => { if (!this.dead) this.onmessage?.({data: JSON.parse(e.data)}); };
+        this.es.onerror = () => { if (!this.dead && this.es?.readyState === 2) this.onerror?.({message: 'PC の計算とのつながりが切れました（サーバーを閉じましたか？）'}); };
+        return id;
+      })
+      .catch(e => { if (!this.dead) this.onerror?.({message: 'PC の計算につなげません：' + e.message}); return null; });
+    this.chain = this.idPromise;
   }
-  postMessage(m) { this.chain = this.chain.then(() => this.dead ? null : fetch(PC_BASE() + '__pc/send?id=' + this.id, {method: 'POST', body: JSON.stringify(m)})); }
-  terminate() { if (this.dead) return; this.dead = true; this.chain.then(() => { this.es?.close(); if (this.id) fetch(PC_BASE() + '__pc/kill?id=' + this.id, {method: 'POST'}); }); }
+  postMessage(m) {
+    if (this.dead) return;
+    const payload = this.role ? {...m, role: m.role || this.role} : m;
+    this.chain = this.chain.then(() => (this.dead || !this.id
+      ? null
+      : fetch(PC_BASE() + '__pc/send?id=' + this.id, {method: 'POST', body: JSON.stringify(payload)})));
+  }
+  terminate() {
+    if (this.dead) return;
+    this.dead = true;
+    this.es?.close();
+    this.es = null;
+    if (this.id) {
+      fetch(PC_BASE() + '__pc/kill?id=' + this.id, {method: 'POST'}).catch(() => {});
+    } else {
+      this.idPromise.then(id => { if (id) fetch(PC_BASE() + '__pc/kill?id=' + id, {method: 'POST'}).catch(() => {}); });
+    }
+  }
 }
 const PC_BASE = () => '/';
-const mkWorker = () => globalThis.PC_MODE ? new PcWorker() : new Worker(new URL('./worker.js?v=1.25.1', import.meta.url), {type: 'module'});
+const mkWorker = (role = 'main') => globalThis.PC_MODE
+  ? new PcWorker(role)
+  : new Worker(new URL('./worker.js?v=1.26.0-beta.1', import.meta.url), {type: 'module'});
 
-let worker = null, seq = 0, H = null, resumable = false, followable = false, partial = false, expandCb = new Map(), expandSeq = 0;
-export function startSolve({setup, target, opts, calcSettings, follow = null}, handlers) {
-  const reuse = !!worker && followable;
-  if (!reuse) cancelSolve();
-  const id = ++seq; H = handlers; resumable = false; followable = false; partial = false;
-  if (!reuse) worker = mkWorker();
-  const w = worker;
-  w.onmessage = e => {
-    if (e.data.id !== seq) return;
-    if (e.data.type === 'expanded') { const cb = expandCb.get(e.data.at); expandCb.delete(e.data.at); cb?.(e.data); return; }
-    if (e.data.type === 'result') { resumable = !!e.data.result?.resumable; followable = !!e.data.result?.canFollow; partial = !!(e.data.result?.tree?.cut || e.data.result?.alt?.tree?.cut); }
-    H[e.data.type]?.(e.data);
-    if (e.data.type === 'error' || (e.data.type === 'table' && !resumable && !followable && !partial)) cancelSolve();
-  };
-  w.onerror = e => { H.error?.({message: '計算のスレッドで問題が起きました：' + (e.message || '読み込みの失敗')}); cancelSolve(); };
-  const msg = {type: 'solve', id, csv: D.csv, calcSettings, setup, target, opts, follow: reuse ? follow : null, reuse};
-  const wantWasm = !globalThis.PC_MODE && !opts?.loopTab && (opts?.beyondGoal || isMaxOnlyLex(opts) || isFrontierObjective(opts));
+const pool = createWorkerPool({
+  createWorker: mkWorker,
+  isPcMode: () => Boolean(globalThis.PC_MODE),
+});
+
+export function startSolve({setup, target, opts, calcSettings, follow = null, speculativeNoDrink = null}, handlers) {
+  const {genId, reuse} = pool.reserveGeneration({reuseFollow: !opts?.loopTab});
+  const wantWasm = !globalThis.PC_MODE && !opts?.loopTab;
   if (wantWasm) {
     const waitStart = Date.now();
-    getWasmModule(opts?.maxMs).then(wasmModule => {
-      if (id !== seq || worker !== w) return;
+    getTecnaiWasmModule(opts?.maxMs).then(tecnaiWasmModule => {
+      if (genId !== pool.generation) return;
       const waited = Date.now() - waitStart;
-      const outMsg = Number.isFinite(opts?.maxMs) && waited > 0
-        ? {...msg, opts: {...opts, maxMs: Math.max(1, opts.maxMs - waited)}}
-        : msg;
-      postWithWasm(w, outMsg, wasmModule);
+      const outOpts = Number.isFinite(opts?.maxMs) && waited > 0
+        ? {...opts, maxMs: Math.max(1, opts.maxMs - waited)}
+        : opts;
+      const outSpecNd = speculativeNoDrink && Number.isFinite(speculativeNoDrink.maxMs) && waited > 0
+        ? {...speculativeNoDrink, maxMs: Math.max(1, speculativeNoDrink.maxMs - waited)}
+        : speculativeNoDrink;
+      pool.startSolve({
+        csv: D.csv,
+        setup,
+        target,
+        opts: outOpts,
+        calcSettings,
+        follow: reuse ? follow : null,
+        tecnaiWasmModule,
+        speculativeNoDrink: outSpecNd,
+        reservedGenId: genId,
+        reservedReuse: reuse,
+      }, handlers);
     });
   } else {
-    w.postMessage(msg);
+    pool.startSolve({
+      csv: D.csv,
+      setup,
+      target,
+      opts,
+      calcSettings,
+      follow: reuse ? follow : null,
+      speculativeNoDrink,
+      reservedGenId: genId,
+      reservedReuse: reuse,
+    }, handlers);
   }
-  return id;
+  return genId;
 }
-export function canResume() { return !!worker && resumable; }
-export function resumeSolve(maxMs, handlers) {
-  if (!canResume()) return false;
-  H = handlers; resumable = false;
-  worker.postMessage({type: 'resume', id: seq, maxMs});
-  return true;
-}
-export function cancelSolve() { worker?.terminate(); worker = null; resumable = false; followable = false; partial = false; for (const cb of expandCb.values()) cb({error: '中止しました'}); expandCb.clear(); }
-export const canExpand = () => !!worker && (partial || resumable || followable);
-export function expandSolve(key, path, cb) {
-  if (!canExpand()) return false;
-  const at = ++expandSeq; expandCb.set(at, cb);
-  worker.postMessage({type: 'expand', id: seq, at, key, path});
-  return true;
-}
-export const isRunning = () => !!worker;
+export function canResume() { return pool.canResume(); }
+export function resumeSolve(maxMs, handlers) { return pool.resumeSolve(maxMs, handlers); }
+export function cancelSolve() { pool.cancelSolve(); }
+export const canExpand = () => pool.canExpand();
+export function expandSolve(key, path, cb) { return pool.expandSolve(key, path, cb); }
+export const isRunning = () => pool.isRunning();
 
 let inspector = null;
 export function startInspect({ids, calcSettings, opts}, {done, error}) {
   inspector?.terminate();
-  inspector = mkWorker();
+  inspector = mkWorker('inspect');
   const end = () => { inspector?.terminate(); inspector = null; };
   inspector.onmessage = e => { if (e.data.type === 'inspected') { done(e.data.result); end(); } else if (e.data.type === 'error') { error(e.data.message); end(); } };
   inspector.onerror = e => { error('点検のスレッドで問題が起きました：' + (e.message || '読み込みの失敗')); end(); };
@@ -90,33 +124,29 @@ export function startInspect({ids, calcSettings, opts}, {done, error}) {
 }
 export function cancelInspect() { inspector?.terminate(); inspector = null; }
 
-let noDrinkW = null;
+let standaloneNdSeq = 0;
+export function claimSpeculativeNoDrink(solveId, handlers) { return pool.claimNoDrink(solveId, handlers); }
+export function discardSpeculativeNoDrink(solveId) { pool.discardNoDrink(solveId); }
 export function noDrinkSolve({setup, target, calcSettings, maxMs}, {done, error}) {
-  noDrinkW?.terminate();
-  const w = noDrinkW = mkWorker();
-  const end = () => { w.terminate(); if (noDrinkW === w) noDrinkW = null; };
-  w.onmessage = e => { if (e.data.type === 'noDrink') done(e.data.result); else if (e.data.type === 'error') error(e.data.message); end(); };
-  w.onerror = e => { error('計算のスレッドで問題が起きました：' + (e.message || '読み込みの失敗')); end(); };
-  const msg = {type: 'noDrink', id: 1, csv: D.csv, setup, target, calcSettings, maxMs};
+  const ticket = ++standaloneNdSeq;
+  pool.discardNoDrink();
   if (!globalThis.PC_MODE) {
     const waitStart = Date.now();
-    getWasmModule(maxMs).then(wasmModule => {
-      if (noDrinkW !== w) return;
+    getTecnaiWasmModule(maxMs).then(tecnaiWasmModule => {
+      if (ticket !== standaloneNdSeq) return;
       const waited = Date.now() - waitStart;
-      const outMsg = Number.isFinite(maxMs) && waited > 0
-        ? {...msg, maxMs: Math.max(1, maxMs - waited)}
-        : msg;
-      postWithWasm(w, outMsg, wasmModule);
+      const outMaxMs = Number.isFinite(maxMs) && waited > 0 ? Math.max(1, maxMs - waited) : maxMs;
+      pool.noDrinkStandalone({csv: D.csv, setup, target, calcSettings, maxMs: outMaxMs, tecnaiWasmModule}, {done, error});
     });
   } else {
-    w.postMessage(msg);
+    pool.noDrinkStandalone({csv: D.csv, setup, target, calcSettings, maxMs}, {done, error});
   }
 }
-export const cancelNoDrink = () => { noDrinkW?.terminate(); noDrinkW = null; };
-export const noDrinkRunning = () => !!noDrinkW;
+export const cancelNoDrink = () => { ++standaloneNdSeq; pool.discardNoDrink(); };
+export const noDrinkRunning = () => pool.noDrinkRunning();
 
 export function turnEnd({setup, target, calcSettings, path}, {done, error}) {
-  const w = mkWorker();
+  const w = mkWorker('nextTurn');
   w.onmessage = e => { if (e.data.type === 'turnEnd') done(e.data.state); else if (e.data.type === 'error') error(e.data.message); w.terminate(); };
   w.onerror = e => { error('計算のスレッドで問題が起きました：' + (e.message || '読み込みの失敗')); w.terminate(); };
   w.postMessage({type: 'nextTurn', id: 1, csv: D.csv, setup, target, calcSettings, path});

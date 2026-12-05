@@ -1,22 +1,48 @@
-import * as T from '../engine/talos/tomahawk.mjs?v=1.25.1';
-import * as A from '../engine/talos/aegis.mjs?v=1.25.1';
-import * as S from '../engine/talos/settings.mjs?v=1.25.1';
-import * as Q from '../engine/src/rational.mjs?v=1.25.1';
-import * as V from '../engine/src/policy-eval.mjs?v=1.25.1';
-import * as I from '../engine/talos/inspect.mjs?v=1.25.1';
-import {createWasmSession, tryWasmBeyondGoal, tryWasmFrontier, tryWasmLexPolicy, tryWasmNoDrink} from '../engine/hekaton/wasm-bridge.mjs?v=1.25.1';
-import {isFrontierObjective, isMaxOnlyLex} from '../engine/hekaton/spec.mjs?v=1.25.1';
+import * as T from '../engine/talos/tomahawk.mjs?v=1.26.0-beta.1';
+import * as A from '../engine/talos/aegis.mjs?v=1.26.0-beta.1';
+import * as S from '../engine/talos/settings.mjs?v=1.26.0-beta.1';
+import * as Q from '../engine/src/rational.mjs?v=1.26.0-beta.1';
+import * as V from '../engine/src/policy-eval.mjs?v=1.26.0-beta.1';
+import * as I from '../engine/talos/inspect.mjs?v=1.26.0-beta.1';
+import {
+  createTecnaiWasmSession,
+  isTecnaiWasmModule,
+  tryTecnaiWasmBeyondGoal,
+  tryTecnaiWasmNoDrink,
+  tryTecnaiWasmSolve,
+  tryTecnaiWasmStage,
+  tryTecnaiWasmTable,
+  WASM_POOL_RESET_BYTES,
+} from '../engine/tecnai-rs/wasm-bridge.mjs?v=1.26.0-beta.1';
 
-let wasmMod = null, wasmSess = null;
-function wasmSessionFor(m) {
-  if (!m?.wasmModule) return null;
-  if (wasmMod !== m.wasmModule) { wasmMod = m.wasmModule; wasmSess = createWasmSession(m.wasmModule); }
-  return wasmSess;
+const PC_LEX_ORDERS = ['pda', 'dpa', 'dap', 'pa', 'pad'];
+const PC_FRONTIER_CRITERIA = Object.freeze({'95': '19/20', '99': '99/100', '100': '1'});
+const matchesPcLexObjective = opts => Boolean(opts) && PC_LEX_ORDERS.includes(opts.order) && Array.isArray(opts.extras) && !opts.extras.length;
+const isMaxOnlyLex = opts => Boolean(opts) && opts.criterion === 'max' && !opts.both && !opts.loopTab && !opts.beyondGoal && matchesPcLexObjective(opts);
+const isFrontierObjective = opts => Boolean(opts) && Object.hasOwn(PC_FRONTIER_CRITERIA, opts.criterion) && !opts.loopTab && !opts.beyondGoal && matchesPcLexObjective(opts);
+
+let tecnaiMod = null, tecnaiSess = null, tecnaiResetBytes = null;
+function tecnaiModuleFrom(m) {
+  if (m?.tecnaiWasmModule) return m.tecnaiWasmModule;
+  if (m?.wasmModule && isTecnaiWasmModule(m.wasmModule)) return m.wasmModule;
+  return null;
 }
-function dropWasmSession() {
-  wasmSess?.dropInstance();
-  wasmSess = null;
-  wasmMod = null;
+function tecnaiSessionFor(mod, resetBytes = undefined) {
+  if (!mod) return null;
+  const rb = resetBytes ?? null;
+  if (tecnaiMod !== mod || tecnaiResetBytes !== rb) {
+    tecnaiSess?.dropInstance();
+    tecnaiMod = mod;
+    tecnaiResetBytes = rb;
+    tecnaiSess = createTecnaiWasmSession(mod, resetBytes ? {resetBytes} : undefined);
+  }
+  return tecnaiSess;
+}
+function dropTecnaiWasmSession() {
+  tecnaiSess?.dropInstance();
+  tecnaiSess = null;
+  tecnaiMod = null;
+  tecnaiResetBytes = null;
 }
 
 const NEED = [[T, 'tecnaiModel'], [T, 'solveTomahawk'], [A, 'solveAegis'], [S, 'loadDataWithSettings'], [S, 'defaultSettings'], [Q, 'R'], [Q, 'parse'], [Q, 'toNum'], [Q, 'str'], [V, 'evalPolicyExact'], [I, 'inspectCards']];
@@ -91,15 +117,18 @@ function tryFollow(m, model, o) {
   const ms = r.maxScore && typeof r.maxScore.value === 'number' ? {...r.maxScore, value: r.maxScore.value - (s0.score - model.root.score)} : r.maxScore;
   return {...r, best: fix(r.best), summarize: v => fix(r.summarize(v)), extract, maxScore: ms, followed: true, origPath: path};
 }
-function tableAfter(model, r, base, left, post, t0) {
+const tableKind = x => (x?.horizonFree === false && x?.kind === 'optimal' ? 'restricted' : x?.kind);
+const formatTableRows = (model, tableRows) => tableRows.map(row => ({
+  alpha: row.alpha,
+  best: row.best ? fmtBest(row.best) : null,
+  next: row.best ? actLabel(model, row.nextChoice) : null,
+}));
+let lastTreeGen = null;
+function tableAfter(model, r, base, left, post, t0, skipTable = false) {
   if (Array.isArray(r.tableRows)) {
-    const rows = r.tableRows.map(row => ({
-      alpha: row.alpha,
-      best: row.best ? fmtBest(row.best) : null,
-      next: row.best ? actLabel(model, row.nextChoice) : null,
-    }));
-    post('table', {rows, kind: r.kind}); return;
+    post('table', {rows: formatTableRows(model, r.tableRows), kind: tableKind(r)}); return;
   }
+  if (skipTable) return;
   if ((r.followed || r.retargeted) && typeof r.table === 'function') {
     const rows = r.table([ALPHA['95'], ALPHA['99'], ALPHA['100']]).map((row, i) => {
       const b = row.best; if (!b) return {alpha: ['95%', '99%', '100%'][i], best: null};
@@ -107,7 +136,7 @@ function tableAfter(model, r, base, left, post, t0) {
       const pol = raw ? r.extract(raw) : null;
       return {alpha: ['95%', '99%', '100%'][i], best: fmtBest(r.summarize(raw ?? r.bestRaw)), next: pol ? actLabel(model, pol.nodes[pol.root].choice) : null};
     });
-    post('table', {rows, kind: r.kind}); return;
+    post('table', {rows, kind: tableKind(r)}); return;
   }
   if (!model || !(left > 500) || r.kind === 'incomplete' || r.resumable) { post('table', {rows: null, note: r.kind === 'incomplete' ? '' : '予算（時間）が残っていないので、比較表は作っていません'}); return; }
   post('progress', {stage: '比較表を計算中', ms: Date.now() - t0});
@@ -119,15 +148,15 @@ function tableAfter(model, r, base, left, post, t0) {
       const pol = raw ? t.extract(raw) : null;
       return {alpha: ['95%', '99%', '100%'][i], best: fmtBest(b), next: pol ? actLabel(model, pol.nodes[pol.root].choice) : null};
     });
-    post('table', {rows, kind: t.kind});
+    post('table', {rows, kind: tableKind(t)});
   } else post('table', {rows: null, note: '時間内に比較表を作れませんでした'});
 }
 const ALPHA = {'95': Q.R(19, 20), '99': Q.R(99, 100), '100': Q.R(1)};
 const pct = x => { const v = x * 100; if (v > 0 && v < 0.01) return Number(v.toPrecision(2)) + '%'; return (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')) + '%'; };
 
-self.onmessage = e => {
+self.onmessage = async e => {
   const m = e.data;
-  const post = (type, o) => self.postMessage({type, id: m.id, ...o});
+  const post = (type, o) => self.postMessage({type, id: m.id, ...(m.genId !== undefined ? {genId: m.genId} : {}), ...o});
   if (m.type === 'inspect') {
     try {
       if (shapeErrors.length) throw Error('エンジンの形が合いません（見つからない関数：' + shapeErrors.join('、') + '）');
@@ -142,21 +171,174 @@ self.onmessage = e => {
       const t0 = Date.now();
       const data = dataFor(m.csv, m.calcSettings);
       const left = () => Math.max(0, (m.maxMs ?? 150000) - (Date.now() - t0));
-      const noDrinkMaxStates = Math.floor(MAX_EST_MIB * 1048576 / 600);
-      let native = self.tryPcNoDrink?.(data, m, Math.floor(left() / 2), noDrinkMaxStates) ?? null;
-      let triedFast = Boolean(self.tryPcNoDrink), trapped = false;
-      if (!self.tryPcNoDrink && m.wasmModule) {
+      const ndEst = Number.isFinite(m.maxEstMiB) ? m.maxEstMiB : MAX_EST_MIB;
+      const ndHeap = Number.isFinite(m.maxHeapMiB) ? m.maxHeapMiB : MAX_HEAP_MIB;
+      const ndMem = Math.min(ndEst, ndHeap);
+      const noDrinkMaxStates = Math.floor(ndMem * 1048576 / 600);
+      let native = self.tryPcTecnaiNoDrink?.(data, m, Math.floor(left() * 0.75), noDrinkMaxStates, {maxEstMiB: ndMem, maxHeapMiB: ndMem, workers: m.workers}) ?? null;
+      if (!native) native = self.tryPcNoDrink?.(data, m, Math.floor(left() / 2), noDrinkMaxStates) ?? null;
+      let triedFast = Boolean(self.tryPcTecnaiNoDrink || self.tryPcNoDrink), trapped = false;
+      const isPcNoDrink = Boolean(self.tryPcTecnaiNoDrink || self.tryPcNoDrink);
+      const tMod = !isPcNoDrink ? tecnaiModuleFrom(m) : null;
+      if (!native && tMod) {
         triedFast = true;
-        const w = tryWasmNoDrink(wasmSessionFor(m), data, m.setup, m.target, {maxMs: Math.floor(left() / 2), maxStates: noDrinkMaxStates});
-        if (w.trapped) { trapped = true; dropWasmSession(); }
-        else if (w.fallback) wasmSess?.dropInstance();
-        else native = w.result;
+        const sess = tecnaiSessionFor(tMod, WASM_POOL_RESET_BYTES);
+        const w = tryTecnaiWasmNoDrink(sess, data, m.setup, m.target, {
+          maxMs: Math.floor(left() * 0.75),
+          maxStates: noDrinkMaxStates,
+          maxEstMiB: ndMem,
+          maxHeapMiB: ndMem,
+        });
+        if (w.trapped) { trapped = true; dropTecnaiWasmSession(); }
+        else if (w.fallback) sess?.dropInstance();
+        else { native = w.result; if (sess.lastMemoryBytes > WASM_POOL_RESET_BYTES || m.dropAfterCall) sess.dropInstance(); }
       }
       const r = native ?? A.solveAegis(T.tecnaiModel(data, {...m.setup, drinks: []}, m.target),
-        {criterion: 'max', order: ['p', 'a'], maxMs: triedFast ? left() : m.maxMs, playOnLost: false, ...(trapped ? {caps: CAPS.slice(0, 1)} : {})});
+        {criterion: 'max', order: ['p', 'a'], maxMs: left(), maxEstMiB: ndMem, maxHeapMiB: ndMem, playOnLost: false, ...(trapped ? {caps: CAPS.slice(0, 1)} : {})});
       const ndKind = r.horizonFree === false && r.kind === 'optimal' ? 'restricted' : (r.kind || 'incomplete');
       post('noDrink', {result: r.best ? {pNum: r.best.pNum, pText: pct(r.best.pNum), kind: ndKind, ...(native ? {solver: r.solver} : {}), ms: Date.now() - t0} : {pNum: null, kind: ndKind, ms: Date.now() - t0}});
     } catch (err) { post('error', {message: String(err?.message || err)}); }
+    return;
+  }
+  if (m.type === 'tableSolve') {
+    try {
+      if (shapeErrors.length) throw Error('エンジンの形が合いません（見つからない関数：' + shapeErrors.join('、') + '）');
+      const t0 = Date.now();
+      const data = dataFor(m.csv, m.calcSettings);
+      const o = m.opts || {};
+      const maxMs = Math.max(0, Math.floor(m.maxMs ?? o.maxMs ?? 150000));
+      const left = () => Math.max(0, maxMs - (Date.now() - t0));
+      if (left() <= 500) {
+        post('table', {rows: null, note: '予算（時間）が残っていないので、比較表は作っていません'});
+        return;
+      }
+      const hasEstMiB = 'maxEstMiB' in o && o.maxEstMiB !== undefined;
+      const rawEstMiB = hasEstMiB ? o.maxEstMiB : (Number.isFinite(m.maxEstMiB) ? m.maxEstMiB : MAX_EST_MIB);
+      const maxHeapMiB = o.maxHeapMiB ?? (Number.isFinite(m.maxHeapMiB) ? m.maxHeapMiB : MAX_HEAP_MIB);
+      const maxEstMiB = Number.isFinite(maxHeapMiB)
+        ? (Number.isFinite(rawEstMiB) ? Math.min(rawEstMiB, maxHeapMiB) : maxHeapMiB)
+        : rawEstMiB;
+      const tOpts = {
+        order: Array.isArray(o.order) ? o.order : String(o.order || 'dpa'),
+        extras: Array.isArray(o.extras) ? o.extras : [],
+        playOnLost: o.playOnLost !== false,
+        maxMs: left(),
+        maxStates: o.maxStates,
+        maxEstMiB,
+        maxHeapMiB,
+        ...(o.maxOps !== undefined && o.maxOps !== null ? {maxOps: o.maxOps} : {}),
+        workers: m.workers ?? o.workers,
+      };
+      let res = null;
+      if (self.tryPcTecnaiTable) {
+        res = self.tryPcTecnaiTable(data, m, {...tOpts, maxMs: Math.max(1, Math.floor(left() * 0.75))});
+      } else {
+        const tMod = tecnaiModuleFrom(m);
+        if (tMod) {
+          const sess = tecnaiSessionFor(tMod, WASM_POOL_RESET_BYTES);
+          const w = tryTecnaiWasmTable(sess, data, m.setup, m.target, {...tOpts, maxMs: Math.max(1, Math.floor(left() * 0.75))});
+          if (w.trapped) dropTecnaiWasmSession();
+          else if (w.fallback) sess?.dropInstance();
+          else {
+            res = w;
+            if (sess.lastMemoryBytes > WASM_POOL_RESET_BYTES || m.dropAfterCall) sess.dropInstance();
+          }
+        }
+      }
+      if (res && Array.isArray(res.tableRows)) {
+        post('table', {rows: formatTableRows(res.model, res.tableRows), kind: tableKind(res)});
+        return;
+      }
+      const rem = left();
+      if (rem <= 500) {
+        post('table', {rows: null, note: '時間内に比較表を作れませんでした'});
+        return;
+      }
+      const model = T.tecnaiModel(data, m.setup, m.target);
+      const base = {
+        order: (Array.isArray(o.order) ? o.order : String(o.order || 'dpa').split('')),
+        extras: Array.isArray(o.extras) ? o.extras : [],
+        maxMs: rem,
+        maxStates: o.maxStates,
+        maxHeapMiB,
+        maxEstMiB,
+        ...(o.maxOps !== undefined && o.maxOps !== null ? {maxOps: o.maxOps} : {}),
+      };
+      tableAfter(model, {kind: 'optimal'}, base, rem, post, t0);
+    } catch (err) { post('table', {rows: null, note: '時間内に比較表を作れませんでした'}); }
+    return;
+  }
+  if (m.type === 'solveStage') {
+    const genKey = m.genId ?? m.id;
+    if (lastTreeGen !== genKey) { TREES = []; lastTreeGen = genKey; }
+    TREE_LIMIT = m.opts?.treeLimit ?? 20000; TOP_PATHS = m.opts?.topPaths ?? 100;
+    try {
+      if (shapeErrors.length) throw Error('エンジンの形が合いません（見つからない関数：' + shapeErrors.join('、') + '）');
+      const t0 = Date.now();
+      const data = dataFor(m.csv, m.calcSettings);
+      const o = m.opts;
+      const st = m.stage || {};
+      const hasEstMiB = 'maxEstMiB' in o && o.maxEstMiB !== undefined;
+      const rawEstMiB = hasEstMiB ? o.maxEstMiB : MAX_EST_MIB;
+      const maxHeapMiB = o.maxHeapMiB ?? MAX_HEAP_MIB;
+      const maxEstMiB = Number.isFinite(o.maxHeapMiB)
+        ? (Number.isFinite(rawEstMiB) ? Math.min(rawEstMiB, o.maxHeapMiB) : o.maxHeapMiB)
+        : rawEstMiB;
+      const tMod = tecnaiModuleFrom(m);
+      if (!tMod) {
+        post('stageResult', {stageId: m.stageId, ok: false, trapped: false, reason: 'NO_WASM'});
+        return;
+      }
+      const sess = tecnaiSessionFor(tMod, WASM_POOL_RESET_BYTES);
+      const onUpdate = interimPoster(
+        (type, payload) => {
+          if (type === 'update') post('stageUpdate', {stageId: m.stageId, result: payload.result});
+        },
+        t0,
+        (u, ms, full) => o.beyondGoal
+          ? summarize1(u?.model ?? T.tecnaiModel(data, m.setup, m.target), u, o, ms, full)
+          : summarize(u.model, u.result, o, ms, full),
+      );
+      const stageOpts = {
+        ...o,
+        maxEstMiB,
+        maxHeapMiB,
+        stageKind: st.kind || 'cap',
+        ...(st.layerCap !== undefined ? {layerCap: st.layerCap} : {}),
+        ...(st.heatEst !== undefined ? {heatEst: st.heatEst} : {}),
+        ...(st.frontierEps !== undefined ? {frontierEps: st.frontierEps} : {}),
+        ...(st.caps !== undefined ? {caps: st.caps} : {}),
+        ...(st.label ? {stageLabel: st.label} : {}),
+        onUpdate,
+        onProgress: (stage, ms) => post('stageProgress', {stageId: m.stageId, stage: stage + '（Wasm）', ms}),
+      };
+      const w = tryTecnaiWasmStage(sess, data, m.setup, m.target, stageOpts);
+      if (w.trapped) {
+        dropTecnaiWasmSession();
+        post('stageResult', {stageId: m.stageId, ok: false, trapped: true, reason: 'TRAP'});
+        return;
+      }
+      if (w.fallback || !w.result) {
+        sess?.dropInstance();
+        post('stageResult', {stageId: m.stageId, ok: false, trapped: false, reason: w.reason || 'FALLBACK'});
+        return;
+      }
+      if (st.kind === 'cap' || sess.lastMemoryBytes > WASM_POOL_RESET_BYTES || m.dropAfterCall) {
+        sess.dropInstance();
+      }
+      const out = o.beyondGoal
+        ? summarize1(w.model, w.result, o, Date.now() - t0, true)
+        : summarize(w.model, w.result, o, Date.now() - t0, true);
+      out.canFollow = false;
+      out.resumable = false;
+      const table = Array.isArray(w.result.tableRows)
+        ? {rows: formatTableRows(w.model, w.result.tableRows), kind: tableKind(w.result)}
+        : null;
+      const exactWin = Boolean(w.result.status === 'complete' && w.result.optimalityProven && w.result.horizonFree);
+      post('stageResult', {stageId: m.stageId, ok: true, result: out, table, exactWin});
+    } catch (err) {
+      post('stageResult', {stageId: m.stageId, ok: false, trapped: false, reason: String(err?.message || err)});
+    }
     return;
   }
   if (m.type === 'nextTurn') {
@@ -194,7 +376,7 @@ self.onmessage = e => {
     return;
   }
   if (m.type !== 'solve') return;
-  TREES = []; TREE_LIMIT = m.opts?.treeLimit ?? 20000; TOP_PATHS = m.opts?.topPaths ?? 100;
+  TREES = []; lastTreeGen = m.genId ?? m.id; TREE_LIMIT = m.opts?.treeLimit ?? 20000; TOP_PATHS = m.opts?.topPaths ?? 100;
   try {
     if (shapeErrors.length) throw Error('エンジンの形が合いません（見つからない関数：' + shapeErrors.join('、') + '）。GUI の worker.js を直してください');
     const t0 = Date.now();
@@ -202,29 +384,71 @@ self.onmessage = e => {
     const data = dataFor(m.csv, m.calcSettings);
     post('progress', {stage: '局面を作成中', ms: Date.now() - t0});
     const o = m.opts;
-    const base = {order: o.order.split(''), extras: o.extras, maxMs: o.maxMs, maxStates: o.maxStates, maxHeapMiB: o.maxHeapMiB ?? MAX_HEAP_MIB, maxEstMiB: 'maxEstMiB' in o ? o.maxEstMiB : MAX_EST_MIB, caps: o.caps || CAPS};
+    const hasExplicitMaxOps = o.maxOps !== undefined && o.maxOps !== null;
+    const validExplicitMaxOps = hasExplicitMaxOps && Number.isSafeInteger(o.maxOps) && o.maxOps >= 1 && o.maxOps <= 127;
+    const hasEstMiB = 'maxEstMiB' in o && o.maxEstMiB !== undefined;
+    const rawEstMiB = hasEstMiB ? o.maxEstMiB : MAX_EST_MIB;
+    const maxHeapMiB = o.maxHeapMiB ?? MAX_HEAP_MIB;
+    const maxEstMiB = Number.isFinite(o.maxHeapMiB)
+      ? (Number.isFinite(rawEstMiB) ? Math.min(rawEstMiB, o.maxHeapMiB) : o.maxHeapMiB)
+      : rawEstMiB;
+    const base = {order: o.order.split(''), extras: o.extras, maxMs: o.maxMs, maxStates: o.maxStates, maxHeapMiB, maxEstMiB, caps: o.caps || CAPS, ...(hasExplicitMaxOps ? {maxOps: o.maxOps} : {})};
     const model = T.tecnaiModel(data, m.setup, m.target);
+    if (hasExplicitMaxOps && !validExplicitMaxOps) {
+      dropJob(); F = null;
+      const out = summarize1(model, {status: 'incomplete', kind: 'incomplete', reason: 'INVALID_MAX_OPS'}, o, Date.now() - t0, true);
+      out.canFollow = false; out.resumable = false;
+      post('result', {result: out});
+      post('table', {rows: null, note: ''});
+      return;
+    }
     if (o.beyondGoal) {
       dropJob(); F = null;
       post('progress', {stage: '計算中（点数を伸ばす）', ms: Date.now() - t0});
-      const onUpdate = interimPoster(post, t0, (u, ms, full) => summarize1(model, u, o, ms, full));
+      const onUpdate = interimPoster(post, t0, (u, ms, full) => summarize1(u?.model ?? model, u, o, ms, full));
       const left = () => Math.max(0, Math.floor(o.maxMs - (Date.now() - t0)));
-      let native = self.tryPcBeyondGoal?.(data, m, {...base, maxMs: Math.floor(left() / 2)},
-        () => post('progress', {stage: '点数を伸ばす手順を計算中（Rust）', ms: Date.now() - t0})) ?? null;
-      let triedFast = Boolean(self.tryPcBeyondGoal), trapped = false;
-      if (!self.tryPcBeyondGoal && m.wasmModule) {
+      const isPcBg = Boolean(self.tryPcTecnaiBeyondGoal || self.tryPcBeyondGoal);
+      let native = null;
+      let triedFast = false, trapped = false, emittedFastStage = false;
+      const emitRustBg = () => { emittedFastStage = true; post('progress', {stage: '点数を伸ばす手順を計算中（Rust）', ms: Date.now() - t0}); };
+      if (self.tryPcTecnaiBeyondGoal) {
         triedFast = true;
+        native = await self.tryPcTecnaiBeyondGoal(data, m, {...base, maxMs: Math.floor(left() * 0.75)}, emitRustBg, {
+          onUpdate,
+          onProgress: (stage, ms) => post('progress', {stage: stage + '（Rust）', ms}),
+        }) ?? null;
+      }
+      if (!native && !hasExplicitMaxOps && self.tryPcBeyondGoal) {
+        triedFast = true;
+        native = self.tryPcBeyondGoal(data, m, {...base, maxMs: Math.floor(left() / 2)}, emitRustBg) ?? null;
+      }
+      const tMod = !isPcBg ? tecnaiModuleFrom(m) : null;
+      if (!native && tMod) {
+        triedFast = true;
+        emittedFastStage = true;
         post('progress', {stage: '点数を伸ばす手順を計算中（Wasm）', ms: Date.now() - t0});
-        const w = tryWasmBeyondGoal(wasmSessionFor(m), data, m.setup, m.target, {...base, maxMs: Math.floor(left() / 2)});
-        if (w.trapped) { trapped = true; dropWasmSession(); }
-        else if (w.fallback) { wasmSess?.dropInstance(); }
+        const w = tryTecnaiWasmBeyondGoal(tecnaiSessionFor(tMod), data, m.setup, m.target, {
+          ...base,
+          maxMs: Math.floor(left() * 0.75),
+          onUpdate,
+          onProgress: (stage, ms) => post('progress', {stage: stage + '（Wasm）', ms}),
+        });
+        if (w.trapped) { trapped = true; dropTecnaiWasmSession(); }
+        else if (w.fallback) { tecnaiSess?.dropInstance(); }
         else native = w.result;
       }
-      const fallback = {beyondGoal: true, maxMs: triedFast ? left() : o.maxMs,
-        maxEstMiB: base.maxEstMiB, maxHeapMiB: base.maxHeapMiB, onUpdate};
-      if (self.tryPcBeyondGoal) Object.assign(fallback, {maxStates: base.maxStates, caps: base.caps});
+      const fastOk = Boolean(native && (native.status === 'complete' || native.status === 'provisional'));
+      if (!fastOk && emittedFastStage) {
+        post('progress', {stage: '計算中（点数を伸ばす）', ms: Date.now() - t0});
+      }
+      const fallback = {beyondGoal: true, maxMs: left(),
+        maxEstMiB: base.maxEstMiB, maxHeapMiB: base.maxHeapMiB, ...(hasExplicitMaxOps ? {maxOps: o.maxOps} : {}), onUpdate};
+      if (isPcBg) Object.assign(fallback, {maxStates: base.maxStates, caps: base.caps});
       else if (trapped) fallback.caps = (base.caps || CAPS).slice(0, 1);
-      const r = native?.status === 'complete' ? native : A.solveAegis(model, fallback);
+      const rawR = fastOk ? native : A.solveAegis(model, fallback);
+      const r = rawR && rawR.horizonFree === undefined && rawR.stats?.horizonCut > 0
+        ? {...rawR, horizonFree: false}
+        : rawR;
       const out = summarize1(r.model ?? model, r, o, Date.now() - t0, true);
       out.canFollow = false; out.resumable = false;
       post('result', {result: out});
@@ -232,7 +456,7 @@ self.onmessage = e => {
       return;
     }
     let fr = null;
-    try { fr = tryFollow(m, model, o); } catch { fr = null; }
+    if (!hasExplicitMaxOps) { try { fr = tryFollow(m, model, o); } catch { fr = null; } }
     if (fr) {
       post('progress', {stage: '前の答えから読み出し中', ms: Date.now() - t0});
       let out = null;
@@ -246,7 +470,7 @@ self.onmessage = e => {
       }
     }
     let rt = null;
-    if (!m.follow) { try { rt = tryRetarget(m, model, o); } catch { rt = null; } }
+    if (!m.follow && !hasExplicitMaxOps) { try { rt = tryRetarget(m, model, o); } catch { rt = null; } }
     if (rt) {
       post('progress', {stage: '前の計算を使って計算中', ms: Date.now() - t0});
       let out = null;
@@ -259,57 +483,74 @@ self.onmessage = e => {
       }
     }
     dropJob();
-    const maxOnlyLex = o.maxOnly ?? (!self.tryPcPolicy && isMaxOnlyLex(o));
-    if (maxOnlyLex && !m.follow && (self.tryPcPolicy || m.wasmModule)) {
+    const isPcSolve = Boolean(self.tryPcTecnaiSolve || self.tryPcPolicy || self.tryPcFrontier);
+    const tMod = !isPcSolve ? tecnaiModuleFrom(m) : null;
+    const memBudget = {maxEstMiB: base.maxEstMiB, maxHeapMiB: base.maxHeapMiB};
+    if (!m.follow && (self.tryPcTecnaiSolve || tMod)) {
       const left = () => Math.max(0, Math.floor(o.maxMs - (Date.now() - t0)));
+      const stageBase = o.criterion === 'max'
+        ? (o.order === 'pa' ? '達成率と手数を計算中' : '手順を計算中')
+        : `ドリンク温存・${o.criterion}% の前線を計算中`;
+      const tecnaiOnUpdate = interimPoster(post, t0, (u, ms, full) => summarize(u.model, u.result, o, ms, full));
       let answer = null;
-      if (self.tryPcPolicy) {
-        answer = self.tryPcPolicy(data, m, {...base, ...o, maxMs: Math.floor(left() / 2)},
-          () => post('progress', {stage: o.order === 'pa' ? '達成率と手数を計算中（Rust）' : '手順を計算中（Rust）', ms: Date.now() - t0}));
-      } else if (m.wasmModule) {
-        post('progress', {stage: o.order === 'pa' ? '達成率と手数を計算中（Wasm）' : '手順を計算中（Wasm）', ms: Date.now() - t0});
-        const w = tryWasmLexPolicy(wasmSessionFor(m), data, m.setup, m.target, {...base, ...o, maxMs: Math.floor(left() / 2)});
+      if (self.tryPcTecnaiSolve) {
+        answer = await self.tryPcTecnaiSolve(data, m, {...base, ...o, ...memBudget, maxMs: Math.max(1, Math.floor(left() * 0.75))},
+          () => post('progress', {stage: stageBase + '（Rust）', ms: Date.now() - t0}), {
+            onUpdate: tecnaiOnUpdate,
+            onProgress: (stage, ms) => post('progress', {stage: stage + '（Rust）', ms}),
+          });
+      } else if (tMod) {
+        post('progress', {stage: stageBase + '（Wasm）', ms: Date.now() - t0});
+        const w = tryTecnaiWasmSolve(tecnaiSessionFor(tMod), data, m.setup, m.target, {
+          ...base,
+          ...o,
+          ...memBudget,
+          maxMs: Math.max(1, Math.floor(left() * 0.75)),
+          onUpdate: tecnaiOnUpdate,
+          onProgress: (stage, ms) => post('progress', {stage: stage + '（Wasm）', ms}),
+        });
         if (w.trapped) {
-          dropWasmSession();
+          dropTecnaiWasmSession();
           base.caps = (base.caps || CAPS).slice(0, 1);
         } else if (w.fallback) {
-          wasmSess?.dropInstance();
+          tecnaiSess?.dropInstance();
         } else {
           answer = {model: w.model, result: w.result};
         }
       }
-      if (answer?.result.status === 'complete') {
-        const out = summarize1(answer.model, answer.result, o, Date.now() - t0, true);
+      if (answer && (answer.result.status === 'complete' || answer.result.status === 'provisional')) {
+        const out = summarize(answer.model, answer.result, o, Date.now() - t0, true);
         out.canFollow = false;
         post('result', {result: out});
-        tableAfter(model, answer.result, base, left(), post, t0);
+        tableAfter(answer.model, answer.result, base, left(), post, t0, Boolean(m.skipTable));
         return;
       }
       base.maxMs = left();
     }
-    if (isFrontierObjective(o) && !m.follow && (self.tryPcFrontier || m.wasmModule)) {
+    const maxOnlyLex = o.maxOnly ?? (!self.tryPcPolicy && isMaxOnlyLex(o));
+    const frontierObj = isFrontierObjective(o);
+    if (maxOnlyLex && !m.follow && !hasExplicitMaxOps && self.tryPcPolicy) {
       const left = () => Math.max(0, Math.floor(o.maxMs - (Date.now() - t0)));
-      let answer = null;
-      if (self.tryPcFrontier) {
-        answer = self.tryPcFrontier(data, m, {...base, ...o, maxMs: Math.floor(left() / 2)},
-          () => post('progress', {stage: `ドリンク温存・${o.criterion}% の前線を計算中（Rust）`, ms: Date.now() - t0}));
-      } else if (m.wasmModule) {
-        post('progress', {stage: `ドリンク温存・${o.criterion}% の前線を計算中（Wasm）`, ms: Date.now() - t0});
-        const w = tryWasmFrontier(wasmSessionFor(m), data, m.setup, m.target, {...base, ...o, maxMs: Math.floor(left() / 2)});
-        if (w.trapped) {
-          dropWasmSession();
-          base.caps = (base.caps || CAPS).slice(0, 1);
-        } else if (w.fallback) {
-          wasmSess?.dropInstance();
-        } else {
-          answer = {model: w.model, result: w.result};
-        }
+      const answer = self.tryPcPolicy(data, m, {...base, ...o, ...memBudget, maxMs: Math.floor(left() / 2)},
+        () => post('progress', {stage: o.order === 'pa' ? '達成率と手数を計算中（Rust）' : '手順を計算中（Rust）', ms: Date.now() - t0}));
+      if (answer?.result.status === 'complete') {
+        const out = summarize1(answer.model, answer.result, o, Date.now() - t0, true);
+        out.canFollow = false;
+        post('result', {result: out});
+        tableAfter(model, answer.result, base, left(), post, t0, Boolean(m.skipTable));
+        return;
       }
+      base.maxMs = left();
+    }
+    if (frontierObj && !m.follow && !hasExplicitMaxOps && self.tryPcFrontier) {
+      const left = () => Math.max(0, Math.floor(o.maxMs - (Date.now() - t0)));
+      const answer = self.tryPcFrontier(data, m, {...base, ...o, ...memBudget, maxMs: Math.floor(left() / 2)},
+        () => post('progress', {stage: `ドリンク温存・${o.criterion}% の前線を計算中（Rust）`, ms: Date.now() - t0}));
       if (answer?.result.status === 'complete') {
         const out = summarize(answer.model, answer.result, o, Date.now() - t0, true);
         out.canFollow = false;
         post('result', {result: out});
-        tableAfter(answer.model, answer.result, base, left(), post, t0);
+        tableAfter(answer.model, answer.result, base, left(), post, t0, Boolean(m.skipTable));
         return;
       }
       base.maxMs = left();
@@ -318,15 +559,17 @@ self.onmessage = e => {
     post('progress', {stage: '計算中（速い計算 → 厳密な計算）', ms: Date.now() - t0});
     const onUpdate = interimPoster(post, t0, (u, ms, full) => summarize(model, u, o, ms, full));
     let r;
-    if (typeof A.createAegisJob === 'function') {
+    if (hasExplicitMaxOps) {
+      r = T.solveTomahawk(model, {...base, ...crit, maxOps: o.maxOps});
+    } else if (typeof A.createAegisJob === 'function') {
       const job = A.createAegisJob(model, {...base, ...crit});
       r = job.run({maxMs: base.maxMs, maxStates: o.maxStates, onUpdate});
       if (r.resumable) J = {job, model, o, base, key: followKey(m, o), dataKey: dataKey(m)}; else keepForFollow(job, r, followKey(m, o), model, dataKey(m));
     } else r = A.solveAegis(model, {...base, ...crit, onUpdate});
     const out = summarize(model, r, o, Date.now() - t0, true);
-    out.canFollow = !!F;
+    out.canFollow = !hasExplicitMaxOps && !!F;
     post('result', {result: out});
-    tableAfter(model, r, base, o.maxMs - (Date.now() - t0), post, t0);
+    tableAfter(model, r, base, o.maxMs - (Date.now() - t0), post, t0, Boolean(m.skipTable));
   } catch (err) {
     post('error', {message: String(err?.message || err)});
   }
@@ -336,7 +579,10 @@ function interimPoster(post, t0, sum) {
   let last = 0, cost = 0;
   return u => {
     try {
-      const now = Date.now(), full = now - last >= 5000 && cost <= (now - t0) / 4;
+      const now = Date.now();
+      const targetObj = u?.result ?? u;
+      const hasReach = (targetObj?.best?.pNum ?? u?.p ?? u?.pMean ?? 0) > 0 || (targetObj?.maxResult?.best?.pNum ?? 0) > 0;
+      const full = hasReach && now - last >= 5000 && cost <= (now - t0) / 4;
       const r = sum(u, now - t0, full);
       if (full && !r.treeSkipped) { cost += Date.now() - now; last = Date.now(); r.final = false; r.interimTree = true; }
       post('update', {result: r});
@@ -521,7 +767,8 @@ function maxFromFrontier(r) {
 
 export function summarize1(model, r, o, ms, final) {
   if (r.horizonFree === false && (r.kind === 'optimal' || r.kind === 'restricted')) {
-    r = {...r, kind: 'restricted', kindLabel: r.kindLabel || '操作数上限内の最良', scope: r.scope || '操作数上限内の最良', optimalityProven: false};
+    const label = !r.kindLabel || /最適（証明済み）/.test(r.kindLabel) ? '操作数上限内の最良' : r.kindLabel;
+    r = {...r, kind: 'restricted', kindLabel: label, scope: r.scope || '操作数上限内の最良', optimalityProven: false};
   }
   const out = {kind: r.kind || (r.status === 'complete' ? 'optimal' : 'incomplete'), kindLabel: r.kindLabel || '', status: r.status, final,
     solver: r.solver || 'Tomahawk', scope: r.scope || '', proven: r.proven || '', reason: r.reason || '',

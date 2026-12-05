@@ -1,6 +1,6 @@
-import {parseSequence} from './dsl.mjs?v=1.25.1';
-import {loadData,ABILITIES,OVERRIDES,applyOverrides,addCustomCard,effectNames} from './data.mjs?v=1.25.1';
-import {itemProblems,cardProblems} from './support.mjs?v=1.25.1';
+import {parseSequence} from './dsl.mjs?v=1.26.0-beta.1';
+import {loadData,ABILITIES,OVERRIDES,applyOverrides,addCustomCard,effectNames} from './data.mjs?v=1.26.0-beta.1';
+import {itemProblems,cardProblems} from './support.mjs?v=1.26.0-beta.1';
 export const SETTINGS_VERSION=1;
 const clone=x=>JSON.parse(JSON.stringify(x));
 export function defaultSettings(){return {version:SETTINGS_VERSION,abilities:clone(ABILITIES),overrides:clone(OVERRIDES),customCards:[]};}
