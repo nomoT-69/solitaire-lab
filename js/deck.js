@@ -1,7 +1,7 @@
-import {D, search, hifOk, unsupported, PLAN_NAME, lifeOn, lifeAble} from './data.js?v=1.26.0-beta.2';
-import {S, save, uid, deck, newDeck} from './store.js?v=1.26.0-beta.2';
-import {h, pic, cardTile, popover, toast} from './ui.js?v=1.26.0-beta.2';
-import {variantKey} from './nextturn.js?v=1.26.0-beta.2';
+import {D, search, hifOk, unsupported, PLAN_NAME, lifeOn, lifeAble} from './data.js?v=1.26.0-beta.3';
+import {S, save, uid, deck, newDeck} from './store.js?v=1.26.0-beta.3';
+import {h, pic, cardTile, popover, toast} from './ui.js?v=1.26.0-beta.3';
+import {variantKey} from './nextturn.js?v=1.26.0-beta.3';
 
 let tab = 'cards', query = '', plusPref = true, withFree = true, resScroll = 0;
 const RARITIES = ['SSR', 'SR', 'R', 'N'];

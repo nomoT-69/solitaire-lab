@@ -4,7 +4,7 @@ export const STATUS = {
   restricted: ['絞った範囲の最良', 'warn', '操作数上限や、調べる手・状態を絞った範囲での一番よい答えです（操作数上限に達したときは「操作数上限内の最良」と表示）。値は正確ですが、範囲外にもっと良い答えがあるかもしれません。'],
   incomplete: ['答えが出ていません', 'err', '答えが出ていません（時間切れ・中止・エラー）。'],
 };
-export const isHorizonRestricted = R => Boolean(R && R.kind === 'restricted' && (R.horizonFree === false || /操作数上限/.test(R.kindLabel || R.scope || '')));
+export const isHorizonRestricted = R => Boolean(R && R.kind === 'restricted' && (R.horizonFree === false || (R.horizonFree == null && /操作数上限/.test(R.kindLabel || R.scope || ''))));
 export function statusOf(R, kind = R?.kind) {
   if (kind === 'restricted' && isHorizonRestricted(R)) {
     return ['操作数上限内の最良', 'warn', '操作数上限（1回の計算でたどる手数の上限）に達した手順があるため、上限内の範囲で一番よい答えを表示しています。時間切れではありませんが、さらに長い手順にもっと良い答えがあるかもしれません。'];

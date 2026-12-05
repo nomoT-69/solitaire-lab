@@ -1,7 +1,7 @@
-import {DEFAULT_ORDER,solveTomahawk,solveTomahawkAuto,tecnaiModel} from './tomahawk.mjs?v=1.26.0-beta.2';
-import {heatCapScore} from './estimate.mjs?v=1.26.0-beta.2';
-import {solveJavelin,javelinSupports,betterBest} from './javelin.mjs?v=1.26.0-beta.2';
-import {solveBeyondGoal} from './beyond-goal.mjs?v=1.26.0-beta.2';
+import {DEFAULT_ORDER,solveTomahawk,solveTomahawkAuto,tecnaiModel} from './tomahawk.mjs?v=1.26.0-beta.3';
+import {heatCapScore} from './estimate.mjs?v=1.26.0-beta.3';
+import {solveJavelin,javelinSupports,betterBest} from './javelin.mjs?v=1.26.0-beta.3';
+import {solveBeyondGoal} from './beyond-goal.mjs?v=1.26.0-beta.3';
 export {tecnaiModel};
 const summarizeV=v=>{const o={};for(const k of ['p','d','a']){o[k]=str(v[k]);o[k+'Num']=toNum(v[k]);}if(v.ev!==undefined){o.ev=str(v.ev);o.evNum=toNum(v.ev);}if(v.fl!==undefined){o.floor=str(v.fl);o.floorNum=toNum(v.fl);}return o;};
 function compactProv(model,opts,r){
@@ -167,7 +167,7 @@ export function createAegisJob(model,opts={}){
   return {run,follow,retarget,dispose,get state(){return {calls:J.calls,elapsedMs:J.totalMs,exactAbandoned:J.exact.abandoned,capIndex:J.cap.idx,final:!!J.final,canFollow:!J.disposed&&reusable(J.final)&&typeof J.final.follow==='function'};}};
 }
 
-import {ZERO,ONE,R,add,sub,mul,cmp,str,toNum} from '../src/rational.mjs?v=1.26.0-beta.2';
+import {ZERO,ONE,R,add,sub,mul,cmp,str,toNum} from '../src/rational.mjs?v=1.26.0-beta.3';
 const sameAct=(a,b)=>JSON.stringify(a.raw??a)===JSON.stringify(b);
 function policyTree(model,dag){
   const build=(s,id)=>{const n=dag.nodes[id];

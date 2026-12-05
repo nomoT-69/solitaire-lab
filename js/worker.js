@@ -1,9 +1,9 @@
-import * as T from '../engine/talos/tomahawk.mjs?v=1.26.0-beta.2';
-import * as A from '../engine/talos/aegis.mjs?v=1.26.0-beta.2';
-import * as S from '../engine/talos/settings.mjs?v=1.26.0-beta.2';
-import * as Q from '../engine/src/rational.mjs?v=1.26.0-beta.2';
-import * as V from '../engine/src/policy-eval.mjs?v=1.26.0-beta.2';
-import * as I from '../engine/talos/inspect.mjs?v=1.26.0-beta.2';
+import * as T from '../engine/talos/tomahawk.mjs?v=1.26.0-beta.3';
+import * as A from '../engine/talos/aegis.mjs?v=1.26.0-beta.3';
+import * as S from '../engine/talos/settings.mjs?v=1.26.0-beta.3';
+import * as Q from '../engine/src/rational.mjs?v=1.26.0-beta.3';
+import * as V from '../engine/src/policy-eval.mjs?v=1.26.0-beta.3';
+import * as I from '../engine/talos/inspect.mjs?v=1.26.0-beta.3';
 import {
   createTecnaiWasmSession,
   isTecnaiWasmModule,
@@ -13,7 +13,7 @@ import {
   tryTecnaiWasmStage,
   tryTecnaiWasmTable,
   WASM_POOL_RESET_BYTES,
-} from '../engine/tecnai-rs/wasm-bridge.mjs?v=1.26.0-beta.2';
+} from '../engine/tecnai-rs/wasm-bridge.mjs?v=1.26.0-beta.3';
 
 const PC_LEX_ORDERS = ['pda', 'dpa', 'dap', 'pa', 'pad'];
 const PC_FRONTIER_CRITERIA = Object.freeze({'95': '19/20', '99': '99/100', '100': '1'});

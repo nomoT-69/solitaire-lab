@@ -1,8 +1,8 @@
-import {tecnaiModel} from '../talos/tomahawk.mjs?v=1.26.0-beta.2';
-import {ZERO, R, add, mul, parse, str, toNum} from '../src/rational.mjs?v=1.26.0-beta.2';
-import {evalPolicyExact} from '../src/policy-eval.mjs?v=1.26.0-beta.2';
-import {materialize} from '../hekaton/lex-policy.mjs?v=1.26.0-beta.2';
-import {exportSetupIr} from './export-ir.mjs?v=1.26.0-beta.2';
+import {tecnaiModel} from '../talos/tomahawk.mjs?v=1.26.0-beta.3';
+import {ZERO, R, add, mul, parse, str, toNum} from '../src/rational.mjs?v=1.26.0-beta.3';
+import {evalPolicyExact} from '../src/policy-eval.mjs?v=1.26.0-beta.3';
+import {materialize} from '../hekaton/lex-policy.mjs?v=1.26.0-beta.3';
+import {exportSetupIr} from './export-ir.mjs?v=1.26.0-beta.3';
 
 export const TECNAI_REQUIRED_PROTOCOL = 1;
 export const TECNAI_REQUIRED_CAPS = Object.freeze([
@@ -492,7 +492,9 @@ export function finishTecnaiSolve(data, setup, target, native, opts = {}, {solve
     ? '最適（証明済み）'
     : kind === 'provisional'
       ? '暫定（検証済みの方策、最適は未証明）'
-      : '操作数上限内の最良';
+      : !horizonFree
+        ? '操作数上限内の最良'
+        : '層の上限で展開を絞った範囲での最良（検証済みの方策、最適は未証明）';
   const proven = kind === 'provisional'
     ? ((best?.p === '1' || maxBest?.p === '1')
       ? '達成率 100% は最大（証明済み）。E[D]・E[A] の最適は未証明'
@@ -514,7 +516,7 @@ export function finishTecnaiSolve(data, setup, target, native, opts = {}, {solve
       kindLabel,
       optimalityProven,
       horizonFree,
-      scope: kind === 'restricted' ? '操作数上限内の最良' : '',
+      scope: kind === 'restricted' ? (!horizonFree ? '操作数上限内の最良' : '絞った範囲の最良') : '',
       proven,
       ...(native.alpha ? {alpha: native.alpha} : {}),
       feasible: Boolean(native.feasible),
@@ -616,12 +618,16 @@ export function finishTecnaiBeyondGoal(data, setup, target, native, opts = {}, {
       ? '最適（証明済み）'
       : isProvisional
         ? '暫定（検証済みの方策、最適は未証明）'
-        : '操作数上限内の最良',
+        : !horizonFree
+          ? '操作数上限内の最良'
+          : '層の上限で展開を絞った範囲での最良（検証済みの方策、最適は未証明）',
     scope: exact
       ? '上限なしでも最適（操作数の上限で切った状態は0件）'
-      : dropped
-        ? `層の上限で ${dropped} 状態を展開しなかった範囲での最良`
-        : `操作数の上限の範囲での最適（上限で切った状態 ${horizonCut} 件）`,
+      : !horizonFree && !dropped
+        ? `操作数の上限の範囲での最適（上限で切った状態 ${horizonCut} 件）`
+        : !horizonFree && dropped
+          ? `操作数上限（${horizonCut} 件）と層の上限（${dropped} 状態）で絞った範囲での最良`
+          : `層の上限で ${dropped} 状態を展開しなかった範囲での最良`,
     objective: 'beyondGoal',
     solver: solverLabel,
     best: {

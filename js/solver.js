@@ -1,8 +1,8 @@
-import {D} from './data.js?v=1.26.0-beta.2';
-import {compileWasmFromUrl, createWasmLoader, validateTecnaiWasmModule} from '../engine/tecnai-rs/wasm-bridge.mjs?v=1.26.0-beta.2';
-import {createWorkerPool} from './worker-pool.js?v=1.26.0-beta.2';
+import {D} from './data.js?v=1.26.0-beta.3';
+import {compileWasmFromUrl, createWasmLoader, validateTecnaiWasmModule} from '../engine/tecnai-rs/wasm-bridge.mjs?v=1.26.0-beta.3';
+import {createWorkerPool} from './worker-pool.js?v=1.26.0-beta.3';
 
-const TECNAI_WASM_URL = new URL('../engine/tecnai-rs/tecnai.wasm?v=1.26.0-beta.2', import.meta.url);
+const TECNAI_WASM_URL = new URL('../engine/tecnai-rs/tecnai.wasm?v=1.26.0-beta.3', import.meta.url);
 const tecnaiWasmLoader = createWasmLoader(async () => {
   const mod = await compileWasmFromUrl(TECNAI_WASM_URL);
   return mod && validateTecnaiWasmModule(mod) ? mod : null;
@@ -57,7 +57,7 @@ class PcWorker {
 const PC_BASE = () => '/';
 const mkWorker = (role = 'main') => globalThis.PC_MODE
   ? new PcWorker(role)
-  : new Worker(new URL('./worker.js?v=1.26.0-beta.2', import.meta.url), {type: 'module'});
+  : new Worker(new URL('./worker.js?v=1.26.0-beta.3', import.meta.url), {type: 'module'});
 
 const pool = createWorkerPool({
   createWorker: mkWorker,
