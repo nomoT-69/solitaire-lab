@@ -1,8 +1,8 @@
-import {tecnaiModel} from '../talos/tomahawk.mjs?v=1.26.0-beta.1';
-import {ZERO, R, add, mul, parse, str, toNum} from '../src/rational.mjs?v=1.26.0-beta.1';
-import {evalPolicyExact} from '../src/policy-eval.mjs?v=1.26.0-beta.1';
-import {materialize} from '../hekaton/lex-policy.mjs?v=1.26.0-beta.1';
-import {exportSetupIr} from './export-ir.mjs?v=1.26.0-beta.1';
+import {tecnaiModel} from '../talos/tomahawk.mjs?v=1.26.0-beta.2';
+import {ZERO, R, add, mul, parse, str, toNum} from '../src/rational.mjs?v=1.26.0-beta.2';
+import {evalPolicyExact} from '../src/policy-eval.mjs?v=1.26.0-beta.2';
+import {materialize} from '../hekaton/lex-policy.mjs?v=1.26.0-beta.2';
+import {exportSetupIr} from './export-ir.mjs?v=1.26.0-beta.2';
 
 export const TECNAI_REQUIRED_PROTOCOL = 1;
 export const TECNAI_REQUIRED_CAPS = Object.freeze([

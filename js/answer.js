@@ -1,13 +1,13 @@
-import {eotOf} from './steps.js?v=1.26.0-beta.1';
-import {D} from './data.js?v=1.26.0-beta.1';
-import {S, save, deck, STANCES} from './store.js?v=1.26.0-beta.1';
-import {h, pic, fmt, toast, qtip} from './ui.js?v=1.26.0-beta.1';
-import {RUN, startRun, cancelRun, lastBudget, betterThan, resumeRun, canResume, phaseSig, loopProblems} from './run.js?v=1.26.0-beta.1';
-import {validate, entries, zoneOf, growthAssumed} from './phase.js?v=1.26.0-beta.1';
-import {orderText, critText, isHorizonRestricted, statusOf} from './result.js?v=1.26.0-beta.1';
-import {turnEnd, canExpand, expandSolve, noDrinkRunning} from './solver.js?v=1.26.0-beta.1';
-import {buildNextPhase, playPath} from './nextturn.js?v=1.26.0-beta.1';
-import {copyReport} from './report.js?v=1.26.0-beta.1';
+import {eotOf} from './steps.js?v=1.26.0-beta.2';
+import {D} from './data.js?v=1.26.0-beta.2';
+import {S, save, deck, STANCES} from './store.js?v=1.26.0-beta.2';
+import {h, pic, fmt, toast, qtip} from './ui.js?v=1.26.0-beta.2';
+import {RUN, startRun, cancelRun, lastBudget, betterThan, resumeRun, canResume, phaseSig, loopProblems} from './run.js?v=1.26.0-beta.2';
+import {validate, entries, zoneOf, growthAssumed} from './phase.js?v=1.26.0-beta.2';
+import {orderText, critText, isHorizonRestricted, statusOf} from './result.js?v=1.26.0-beta.2';
+import {turnEnd, canExpand, expandSolve, noDrinkRunning} from './solver.js?v=1.26.0-beta.2';
+import {buildNextPhase, playPath} from './nextturn.js?v=1.26.0-beta.2';
+import {copyReport} from './report.js?v=1.26.0-beta.2';
 
 const EXTRA_NAME = {ev: '期待最終点', floor: '最低最終点'};
 const num1 = x => x === null || x === undefined ? '—' : (Math.round(x * 10) / 10).toLocaleString('ja-JP');
@@ -16,7 +16,15 @@ const secText = ms => ms < 1000 ? '1秒未満' : ms < 10000 ? (ms / 1000).toFixe
 const headOrder = R => R.objective === 'beyondGoal' ? '点数を伸ばす（届く確率 → 期待最終点）・' : !R.order ? '' : !R.order.includes('d') ? ordWords(R.order) + '・'
   : 'ドリンクを温存（' + (R.criterion === 'max' ? '届く確率 → ' : `達成率 ${R.criterion}% 以上で `) + ordWords(R.order.replace('p', '')) + '）・';
 const ordWords = o => o.split('').map(c => ({d: 'ドリンク', p: '届く確率', a: '手数'})[c]).join(' → ');
-const pct = x => { const v = x * 100; if (v > 0 && v < 0.01) return Number(v.toPrecision(2)) + '%'; return (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')) + '%'; };
+export const pct = x => {
+  if (typeof x !== 'number' || !Number.isFinite(x)) return '—';
+  const v = x * 100;
+  if (x > 0 && v < 0.01) return Number(v.toPrecision(2)) + '%';
+  let s = Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+  if (s === '-0') s = '0';
+  if (x < 1 && Number(s) >= 100) return '99.99%';
+  return s + '%';
+};
 const drawnText = d => d.length ? 'ドロー札：' + d.map(x => x.name).join('・') : '（ドロー札なし）';
 let detailsOpen = false, making = false, makeErr = null, timer = null;
 function recompute(over = {}, opt = {}) {
@@ -26,9 +34,24 @@ function recompute(over = {}, opt = {}) {
   detailsOpen = false; save(); startRun(over, opt);
 }
 
-const SAME_KEYS = ['zones', 'held', 'extra', 'assume', 'drinksHeld', 'itemState', 'registered', 'params'];
-const sig = P => JSON.stringify(SAME_KEYS.map(k => P?.[k] ?? null));
-export const isStale = () => !!(S.result?.phase && S.phase && (sig(S.result.phase) !== sig(S.phase) || S.result.deckChanged));
+const normAbilityUses = au => {
+  const out = {};
+  for (const a of Object.keys(au || {}).sort()) {
+    const m = au[a];
+    if (!m || typeof m !== 'object') continue;
+    const ids = Object.keys(m).sort().filter(id => Number(m[id]) > 0);
+    if (ids.length) out[a] = Object.fromEntries(ids.map(id => [id, Number(m[id])]));
+  }
+  return out;
+};
+const SAME_KEYS = ['deckId', 'zones', 'held', 'extra', 'assume', 'drinksHeld', 'itemState', 'registered', 'abilityUses', 'params'];
+const sig = P => JSON.stringify(SAME_KEYS.map(k => k === 'abilityUses' ? normAbilityUses(P?.abilityUses) : (P?.[k] ?? null)));
+export const isStale = () => !!(S.result?.phase && S.phase && (
+  sig(S.result.phase) !== sig(S.phase) ||
+  S.result.deckChanged ||
+  (S.result.deckId && S.phase.deckId && S.result.deckId !== S.phase.deckId) ||
+  ('calcSettings' in S.result && JSON.stringify(S.result.calcSettings ?? null) !== JSON.stringify(S.calcSettings ?? null))
+));
 
 const STANCE_MULT = {preservation: 0.5, preservation2: 0.25, leisure: 0, strength: 2, strength2: 2.5, fullPower: 3, none: 1};
 function firstMovesView(R) {
@@ -191,7 +214,7 @@ function nextView(R, interim) {
     b && R.objective !== 'beyondGoal' && h('div.kpis', {}, kpi('達成率', b.pText, '', R.loop ? 'ループの点を含めた達成率（ソリティアのあとのループのターンの点も含めて、目標点に届く確率の下限）' : '目標点に届く確率'), kpi('ドリンク（使う）', num1(b.dNum), '本', 'このあと使う（飲む）ドリンクの本数の見込み（引く札によって変わる数の平均）。残る本数ではありません'), kpi('手数', num1(b.aNum), '回', 'このあと札やドリンクを使う回数の見込み（平均）')),
     !interim && drinkLine(R));
 }
-export const loopPct = x => x == null ? '—' : (x > 0 && x < 1e-4 ? Number((x * 100).toPrecision(2)) : +(x * 100).toFixed(2)) + '%';
+export const loopPct = x => x == null ? '—' : pct(x);
 function loopRange(tree) {
   if (!tree) return null;
   let id = tree.root;

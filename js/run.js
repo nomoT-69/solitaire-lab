@@ -1,14 +1,22 @@
-import {D, itemInputs, staminaTriggered} from './data.js?v=1.26.0-beta.1';
-import {S, save, deck} from './store.js?v=1.26.0-beta.1';
-import {buildSetup} from './setup.js?v=1.26.0-beta.1';
-import {startSolve, cancelSolve, resumeSolve, canResume, noDrinkSolve, cancelNoDrink, claimSpeculativeNoDrink, discardSpeculativeNoDrink} from './solver.js?v=1.26.0-beta.1';
+import {D, itemInputs, staminaTriggered} from './data.js?v=1.26.0-beta.2';
+import {S, save, deck} from './store.js?v=1.26.0-beta.2';
+import {buildSetup} from './setup.js?v=1.26.0-beta.2';
+import {startSolve, cancelSolve, resumeSolve, canResume, noDrinkSolve, cancelNoDrink, claimSpeculativeNoDrink, discardSpeculativeNoDrink} from './solver.js?v=1.26.0-beta.2';
 export {canResume};
 
 let lastOpts = null;
+let activeRunCtx = null;
 export const RUN = {status: 'idle', stage: '', started: 0, interim: null, error: null, prev: null};
 export function betterThan(a, b) {
   if (!a?.best) return false; if (!b?.best) return true;
   const x = a.best, y = b.best;
+  if ((a.objective ?? b.objective) === 'beyondGoal') {
+    if (x.pNum !== y.pNum) return x.pNum > y.pNum;
+    const ex = x.evNum ?? -Infinity, ey = y.evNum ?? -Infinity;
+    if (ex !== ey) return ex > ey;
+    const fx = x.floorNum ?? -Infinity, fy = y.floorNum ?? -Infinity;
+    return fx > fy;
+  }
   const crit = a.criterion ?? b.criterion;
   if (crit && crit !== 'max') {
     const ma = a.meetsAlpha !== false && x.pNum >= Number(crit) / 100 - 1e-12, mb = b.meetsAlpha !== false && y.pNum >= Number(crit) / 100 - 1e-12;
@@ -68,8 +76,10 @@ export function startRun(over = {}, {keep = false} = {}) {
   cancelNoDrink();
   const prev = keep ? S.result : null;
   const dk = deck(), P = S.phase;
-  const {setup, target} = buildSetup({deck: dk, phase: P, cards: cardsMap(), items: itemsFor(deck())});
+  const {setup, target} = buildSetup({deck: dk, phase: P, cards: cardsMap(), items: itemsFor(dk)});
+  const deckId0 = dk?.id;
   const phase0 = structuredClone(P);
+  const calcSettings0 = structuredClone(S.calcSettings ?? null);
   const st = S.settings;
   const beyond = !!P.params?.beyondGoal;
   const saveD = !beyond && !!P.params?.saveDrinks;
@@ -83,22 +93,33 @@ export function startRun(over = {}, {keep = false} = {}) {
     for (const k of Object.keys(opts)) delete opts[k];
     Object.assign(opts, {criterion: 'max', order: 'pa', loopTab: true, maxMs: L.budget * 1000, maxStates: st.maxStates, extras: {}, ...(globalThis.SL_DEBUG_LOOP_OPTS ? {loopDebug: globalThis.SL_DEBUG_LOOP_OPTS} : {}), ...(globalThis.SL_DEBUG_THROW_EXTRACT ? {debugThrowExtract: true} : {})});
   }
+  const setup0 = structuredClone(setup);
+  const runCtx = {
+    deckId: deckId0,
+    phase: structuredClone(phase0),
+    calcSettings: structuredClone(calcSettings0),
+    setup: setup0,
+    target,
+    saveD,
+  };
   lastOpts = opts;
+  activeRunCtx = runCtx;
   Object.assign(RUN, {status: 'running', stage: '準備中', started: Date.now(), interim: null, interimTree: null, error: null, prev});
   S.result = null; S.play = null; save();
   const fw = P.carry?.follow;
-  const follow = fw?.path?.length && fw.sig && fw.sig === JSON.stringify([setup, target]) && JSON.stringify(fw.calcSettings ?? null) === JSON.stringify(S.calcSettings ?? null) ? {path: fw.path} : null;
+  const follow = fw?.path?.length && fw.sig && fw.sig === JSON.stringify([setup, target]) && JSON.stringify(fw.calcSettings ?? null) === JSON.stringify(calcSettings0) ? {path: fw.path} : null;
   const canSpecNoDrink = Boolean(saveD && !beyond && S.ui.tab !== 'loop' && setup?.drinks?.length);
   const speculativeNoDrink = canSpecNoDrink
-    ? {setup, target, calcSettings: S.calcSettings ?? null, maxMs: Math.min(30, st.budgetSec ?? 60) * 1000}
+    ? {setup: structuredClone(setup0), target, calcSettings: structuredClone(calcSettings0), maxMs: Math.min(30, st.budgetSec ?? 60) * 1000}
     : null;
   let solveId = 0;
-  solveId = startSolve({setup, target, opts, calcSettings: S.calcSettings, follow, speculativeNoDrink}, {
+  solveId = startSolve({setup, target, opts, calcSettings: calcSettings0, follow, speculativeNoDrink}, {
     progress: m => { RUN.stage = m.stage; rerender(); },
-    update: m => { RUN.interim = m.result; if (m.result?.tree) RUN.interimTree = m.result; rerender(); },
+    update: m => { RUN.interim = m.result; if (m.result?.tree && (!m.result.alt || m.result.alt.tree)) RUN.interimTree = m.result; rerender(); },
     result: m => {
-      const fresh = {...m.result, target, setup, phase: phase0, budgetSec: opts.maxMs / 1000, maxStates: opts.maxStates, calcSettings: S.calcSettings, deckId: dk.id, table: null, at: Date.now(), saveD};
-      S.result = prev && fresh.kind !== 'optimal' && betterThan(prev, fresh) ? {...prev, budgetSec: fresh.budgetSec, maxStates: fresh.maxStates, keptPrev: true, table: prev.table} : fresh;
+      if (activeRunCtx === runCtx) activeRunCtx = null;
+      const fresh = {...m.result, target, setup: structuredClone(setup0), phase: structuredClone(phase0), budgetSec: opts.maxMs / 1000, maxStates: opts.maxStates, calcSettings: structuredClone(calcSettings0), deckId: deckId0, table: null, at: Date.now(), saveD};
+      S.result = prev && (prev.tree || !fresh.tree) && fresh.kind !== 'optimal' && betterThan(prev, fresh) ? {...prev, budgetSec: fresh.budgetSec, maxStates: fresh.maxStates, keptPrev: true, table: prev.table} : fresh;
       if (S.result.keptPrev) { discardSpeculativeNoDrink(solveId); RUN.status = 'done'; RUN.prev = null; save(); rerender(); return; }
       RUN.status = m.result.kind === 'incomplete' ? 'done' : 'table'; RUN.prev = null; RUN.stage = '比較表を計算中';
       const R = S.result;
@@ -112,7 +133,7 @@ export function startRun(over = {}, {keep = false} = {}) {
       }
       save(); rerender(); },
     table: m => { if (S.result?.keptPrev) return; if (S.result) S.result.table = m.rows ? {rows: m.rows} : {note: m.note}; RUN.status = 'done'; startNoDrink(S.result); save(); rerender(); },
-    error: m => { discardSpeculativeNoDrink(solveId); RUN.status = 'error'; RUN.error = m.message; rerender(); },
+    error: m => { if (activeRunCtx === runCtx) activeRunCtx = null; discardSpeculativeNoDrink(solveId); RUN.status = 'error'; RUN.error = m.message; rerender(); },
   });
   rerender();
 }
@@ -120,21 +141,36 @@ export function startRun(over = {}, {keep = false} = {}) {
 export function resumeRun(addSec) {
   const prev = S.result;
   if (!prev || !canResume()) return false;
+  const deckId0 = prev.deckId;
+  const phase0 = structuredClone(prev.phase);
+  const calcSettings0 = structuredClone(Object.hasOwn(prev, 'calcSettings') ? (prev.calcSettings ?? null) : null);
+  const setup0 = prev.setup !== undefined ? structuredClone(prev.setup) : undefined;
+  const runCtx = {
+    deckId: deckId0,
+    phase: structuredClone(phase0),
+    calcSettings: structuredClone(calcSettings0),
+    setup: setup0,
+    target: prev.target,
+    saveD: prev.saveD,
+  };
   Object.assign(RUN, {status: 'running', stage: '続きから計算中', started: Date.now(), interim: null, interimTree: null, error: null, prev});
   lastOpts = {maxMs: (prev.budgetSec + addSec) * 1000, maxStates: prev.maxStates};
+  activeRunCtx = runCtx;
   const ok = resumeSolve(addSec * 1000, {
     progress: m => { RUN.stage = m.stage; rerender(); },
-    update: m => { RUN.interim = m.result; if (m.result?.tree) RUN.interimTree = m.result; rerender(); },
+    update: m => { RUN.interim = m.result; if (m.result?.tree && (!m.result.alt || m.result.alt.tree)) RUN.interimTree = m.result; rerender(); },
     result: m => {
-      const fresh = {...m.result, target: prev.target, setup: prev.setup, phase: prev.phase, budgetSec: prev.budgetSec + addSec, maxStates: prev.maxStates,
-        calcSettings: prev.calcSettings, deckId: prev.deckId, table: null, at: Date.now(), resumedSec: (prev.resumedSec || 0) + addSec, saveD: prev.saveD};
-      S.result = fresh.kind !== 'optimal' && betterThan(prev, fresh) ? {...prev, budgetSec: fresh.budgetSec, resumable: fresh.resumable, keptPrev: true} : fresh;
+      if (activeRunCtx === runCtx) activeRunCtx = null;
+      const fresh = {...m.result, target: prev.target, setup: setup0 !== undefined ? structuredClone(setup0) : prev.setup, phase: structuredClone(phase0), budgetSec: prev.budgetSec + addSec, maxStates: prev.maxStates,
+        calcSettings: structuredClone(calcSettings0), deckId: deckId0, ...(prev.deckChanged ? {deckChanged: true} : {}), table: null, at: Date.now(), resumedSec: (prev.resumedSec || 0) + addSec, saveD: prev.saveD};
+      S.result = (prev.tree || !fresh.tree) && fresh.kind !== 'optimal' && betterThan(prev, fresh) ? {...prev, budgetSec: fresh.budgetSec, resumable: fresh.resumable, keptPrev: true} : fresh;
       S.play = null; RUN.status = m.result.kind === 'incomplete' ? 'done' : 'table'; RUN.prev = null;
       if (!S.result.keptPrev) queueNoDrink(S.result);
       save(); rerender(); },
     table: m => { if (!S.result?.keptPrev && S.result) S.result.table = m.rows ? {rows: m.rows} : {note: m.note}; RUN.status = 'done'; if (!S.result?.keptPrev) startNoDrink(S.result); save(); rerender(); },
-    error: m => { RUN.status = 'error'; RUN.error = m.message; rerender(); },
+    error: m => { if (activeRunCtx === runCtx) activeRunCtx = null; RUN.status = 'error'; RUN.error = m.message; rerender(); },
   });
+  if (!ok && activeRunCtx === runCtx) activeRunCtx = null;
   rerender();
   return ok;
 }
@@ -143,9 +179,32 @@ export const lastBudget = () => (lastOpts?.maxMs ?? S.settings.budgetSec * 1000)
 export function cancelRun() {
   cancelNoDrink();
   cancelSolve();
+  const ctx = activeRunCtx;
+  activeRunCtx = null;
   if (RUN.status === 'running') {
-    if (RUN.prev && !betterThan(RUN.interim, RUN.prev)) S.result = RUN.prev;
-    else if (RUN.interim) S.result = {...(RUN.interim.tree ? RUN.interim : RUN.interimTree || RUN.interim), final: true, canceled: true, table: null, at: Date.now(), deckId: deck()?.id, phase: structuredClone(S.phase), budgetSec: lastOpts.maxMs / 1000, maxStates: lastOpts.maxStates};
+    const interimBest = RUN.interim?.tree && (!RUN.interim.alt || RUN.interim.alt.tree) ? RUN.interim : RUN.interimTree || RUN.interim;
+    if (RUN.prev && (RUN.prev.tree || !interimBest?.tree) && !betterThan(interimBest, RUN.prev)) S.result = RUN.prev;
+    else if (interimBest) {
+      const deckId = ctx && Object.hasOwn(ctx, 'deckId') ? ctx.deckId : deck()?.id;
+      const phase = structuredClone(ctx && Object.hasOwn(ctx, 'phase') ? ctx.phase : S.phase);
+      const calcSettings = structuredClone(ctx && Object.hasOwn(ctx, 'calcSettings') ? ctx.calcSettings : (S.calcSettings ?? null));
+      S.result = {
+        ...interimBest,
+        ...(ctx?.target !== undefined ? {target: ctx.target} : {}),
+        ...(ctx?.setup !== undefined ? {setup: structuredClone(ctx.setup)} : {}),
+        ...(ctx?.saveD !== undefined ? {saveD: ctx.saveD} : {}),
+        ...(RUN.prev?.deckChanged ? {deckChanged: true} : {}),
+        final: true,
+        canceled: true,
+        table: null,
+        at: Date.now(),
+        deckId,
+        phase,
+        calcSettings,
+        budgetSec: lastBudget(),
+        maxStates: lastOpts?.maxStates ?? S.settings.maxStates,
+      };
+    }
     RUN.status = 'canceled'; RUN.prev = null;
   } else if (RUN.status === 'table') { if (S.result) S.result.table = {note: '比較表は途中でやめました'}; RUN.status = 'done'; }
   save(); rerender();

@@ -1,6 +1,6 @@
-import {D, startGrowthOf, itemInputs, hifSharedLimit, lifeOn, LIFE_TIMES} from './data.js?v=1.26.0-beta.1';
+import {D, startGrowthOf, itemInputs, hifSharedLimit, lifeOn, LIFE_TIMES} from './data.js?v=1.26.0-beta.2';
 const settingsOf = () => S.calcSettings;
-import {S, uid, newPhase, STANCES} from './store.js?v=1.26.0-beta.1';
+import {S, uid, newPhase, STANCES} from './store.js?v=1.26.0-beta.2';
 
 export function variantKey(en) {
   const cs = Object.entries(en.c11n || {}).map(([k, v]) => [Number(k), Number(v)]).filter(([, v]) => v > 0).sort((a, b) => a[0] - b[0]);

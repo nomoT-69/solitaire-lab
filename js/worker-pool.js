@@ -1,4 +1,4 @@
-import {cmp, parse, R} from '../engine/src/rational.mjs?v=1.26.0-beta.1';
+import {cmp, parse, R} from '../engine/src/rational.mjs?v=1.26.0-beta.2';
 
 export const DEFAULT_BROWSER_BUDGET_MIB = 2400;
 export const DEFAULT_HEAP_BUDGET_MIB = 3000;
@@ -721,6 +721,9 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     let bestSingle = null;
     let bestMax = null;
     let bestAlpha = null;
+    let bestPlayableSingle = null;
+    let bestPlayableMax = null;
+    let bestPlayableAlpha = null;
     let bestTable = null;
     let winnerWorkers = new Set();
 
@@ -736,10 +739,38 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     let allocatedMiB = 0;
     let noDrinkAlloc = 0;
 
+    function shouldAcceptCandidate(cand, cur, cmpOpts, {isFinalStage = false, requireTree = false} = {}) {
+      if (!cand?.best) return false;
+      if (requireTree && !cand.tree) return false;
+      if (!cur?.best) return true;
+      if (compareGuiBest(cand, cur, cmpOpts)) return true;
+      if (compareGuiBest(cur, cand, cmpOpts)) return false;
+      if (Boolean(cand.tree) !== Boolean(cur.tree)) return Boolean(cand.tree);
+      if (isFinalStage && (cur.interimTree || cur.final === false)) return true;
+      return false;
+    }
+
     function currentMerged(finalFlag) {
-      const merged = isBoth ? mergeBothResults(bestMax, bestAlpha, opts) : (bestSingle ? {...bestSingle} : null);
+      let merged;
+      if (finalFlag) {
+        const finSingle = bestPlayableSingle ?? bestSingle;
+        merged = isBoth
+          ? mergeBothResults(bestPlayableMax ?? bestMax, bestPlayableAlpha ?? bestAlpha, opts)
+          : (finSingle ? {...finSingle} : null);
+      } else {
+        merged = isBoth
+          ? mergeBothResults(bestMax, bestAlpha, opts)
+          : (bestSingle ? {...bestSingle} : null);
+      }
       if (!merged) return null;
       merged.final = finalFlag;
+      if (finalFlag) {
+        delete merged.interimTree;
+        if (merged.alt) {
+          merged.alt = {...merged.alt, final: true};
+          delete merged.alt.interimTree;
+        }
+      }
       merged.ms = Date.now() - tStart;
       if (trials.length) merged.trials = trials.slice();
       return merged;
@@ -750,24 +781,39 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       const out = remapResultTrees(rawOut, worker, genId);
       let improved = false;
       if (isBoth) {
+        const maxOpts = {...opts, criterion: 'max'};
         const candMax = {...out};
         delete candMax.alt;
         const candAlpha = out.alt ? {...out.alt} : {...out};
-        if (compareGuiBest(candMax, bestMax, {...opts, criterion: 'max'})) {
+        if (shouldAcceptCandidate(candMax, bestMax, maxOpts, {isFinalStage})) {
           bestMax = candMax;
           improved = true;
           if (candMax.tree?.cut) winnerWorkers.add(worker);
         }
-        if (compareGuiBest(candAlpha, bestAlpha, opts)) {
+        if (shouldAcceptCandidate(candMax, bestPlayableMax, maxOpts, {isFinalStage, requireTree: true})) {
+          bestPlayableMax = candMax;
+          if (candMax.tree?.cut) winnerWorkers.add(worker);
+        }
+        if (shouldAcceptCandidate(candAlpha, bestAlpha, opts, {isFinalStage})) {
           bestAlpha = candAlpha;
           improved = true;
           if (candAlpha.tree?.cut) winnerWorkers.add(worker);
           if (table?.rows) bestTable = table;
         }
+        if (shouldAcceptCandidate(candAlpha, bestPlayableAlpha, opts, {isFinalStage, requireTree: true})) {
+          bestPlayableAlpha = candAlpha;
+          if (candAlpha.tree?.cut) winnerWorkers.add(worker);
+          if (table?.rows) bestTable = table;
+        }
       } else {
-        if (compareGuiBest(out, bestSingle, opts)) {
+        if (shouldAcceptCandidate(out, bestSingle, opts, {isFinalStage})) {
           bestSingle = out;
           improved = true;
+          if (out.tree?.cut) winnerWorkers.add(worker);
+          if (table?.rows) bestTable = table;
+        }
+        if (shouldAcceptCandidate(out, bestPlayableSingle, opts, {isFinalStage, requireTree: true})) {
+          bestPlayableSingle = out;
           if (out.tree?.cut) winnerWorkers.add(worker);
           if (table?.rows) bestTable = table;
         }
