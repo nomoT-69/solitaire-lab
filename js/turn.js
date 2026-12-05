@@ -1,11 +1,11 @@
-import {D, search, itemInputs, staminaTriggered, hifSharedLimit, hifSharedKind, hifOldStyle, hifOk, lifeOn, lifeAble} from './data.js?v=1.26.0-beta.4';
-import {firedOf, targetLeft} from './setup.js?v=1.26.0-beta.4';
-import {S, save, uid, deck, newPhase, STANCES} from './store.js?v=1.26.0-beta.4';
-import {h, pic, cardTile, popover, num, sel, toast, qtip} from './ui.js?v=1.26.0-beta.4';
-import {ensurePhase, entries, zoneOf, growthOf, extraGrowth, setAssume, ZONES, ZNAME, MAX_DRINKS, growthBulk, fpNeeds} from './phase.js?v=1.26.0-beta.4';
-import {renderAnswer, isStale} from './answer.js?v=1.26.0-beta.4';
-import {renderSteps} from './steps.js?v=1.26.0-beta.4';
-import {currentSetup, loopInput, loopProblems} from './run.js?v=1.26.0-beta.4';
+import {D, search, itemInputs, staminaTriggered, hifSharedLimit, hifSharedKind, hifOldStyle, hifOk, lifeOn, lifeAble} from './data.js?v=1.26.0-beta.5';
+import {firedOf, targetLeft} from './setup.js?v=1.26.0-beta.5';
+import {S, save, uid, deck, newPhase, STANCES} from './store.js?v=1.26.0-beta.5';
+import {h, pic, cardTile, popover, num, sel, toast, qtip} from './ui.js?v=1.26.0-beta.5';
+import {ensurePhase, entries, zoneOf, growthOf, extraGrowth, setAssume, ZONES, ZNAME, MAX_DRINKS, growthBulk, fpNeeds} from './phase.js?v=1.26.0-beta.5';
+import {renderAnswer, isStale} from './answer.js?v=1.26.0-beta.5';
+import {renderSteps} from './steps.js?v=1.26.0-beta.5';
+import {currentSetup, loopInput, loopProblems} from './run.js?v=1.26.0-beta.5';
 
 let showMore = false;
 

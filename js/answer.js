@@ -1,13 +1,13 @@
-import {eotOf} from './steps.js?v=1.26.0-beta.4';
-import {D} from './data.js?v=1.26.0-beta.4';
-import {S, save, deck, STANCES} from './store.js?v=1.26.0-beta.4';
-import {h, pic, fmt, toast, qtip} from './ui.js?v=1.26.0-beta.4';
-import {RUN, startRun, cancelRun, lastBudget, betterThan, resumeRun, canResume, phaseSig, loopProblems} from './run.js?v=1.26.0-beta.4';
-import {validate, entries, zoneOf, growthAssumed} from './phase.js?v=1.26.0-beta.4';
-import {orderText, critText, isHorizonRestricted, statusOf} from './result.js?v=1.26.0-beta.4';
-import {turnEnd, canExpand, expandSolve, noDrinkRunning} from './solver.js?v=1.26.0-beta.4';
-import {buildNextPhase, playPath} from './nextturn.js?v=1.26.0-beta.4';
-import {copyReport} from './report.js?v=1.26.0-beta.4';
+import {eotOf} from './steps.js?v=1.26.0-beta.5';
+import {D} from './data.js?v=1.26.0-beta.5';
+import {S, save, deck, STANCES} from './store.js?v=1.26.0-beta.5';
+import {h, pic, fmt, toast, qtip} from './ui.js?v=1.26.0-beta.5';
+import {RUN, startRun, cancelRun, lastBudget, betterThan, resumeRun, canResume, phaseSig, loopProblems} from './run.js?v=1.26.0-beta.5';
+import {validate, entries, zoneOf, growthAssumed} from './phase.js?v=1.26.0-beta.5';
+import {orderText, critText, isHorizonRestricted, statusOf} from './result.js?v=1.26.0-beta.5';
+import {turnEnd, canExpand, expandSolve, noDrinkRunning} from './solver.js?v=1.26.0-beta.5';
+import {buildNextPhase, playPath} from './nextturn.js?v=1.26.0-beta.5';
+import {copyReport} from './report.js?v=1.26.0-beta.5';
 
 const EXTRA_NAME = {ev: '期待最終点', floor: '最低最終点'};
 const num1 = x => x === null || x === undefined ? '—' : (Math.round(x * 10) / 10).toLocaleString('ja-JP');

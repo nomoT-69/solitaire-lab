@@ -1,14 +1,14 @@
-import {openRestore, importAnswer} from './restore.js?v=1.26.0-beta.4';
-import {loadAll, D, syncCustomCards, CONTACT} from './data.js?v=1.26.0-beta.4';
-import {S, save, deck, restoreTrees, useSlot} from './store.js?v=1.26.0-beta.4';
-import {h, closePop, popover} from './ui.js?v=1.26.0-beta.4';
-import {copyReport} from './report.js?v=1.26.0-beta.4';
-import {renderDeck} from './deck.js?v=1.26.0-beta.4';
-import {renderTurn} from './turn.js?v=1.26.0-beta.4';
-import {renderSettings} from './settings.js?v=1.26.0-beta.4';
-import {renderCredits} from './credits.js?v=1.26.0-beta.4';
-import {renderCardSettings} from './cardsettings.js?v=1.26.0-beta.4';
-import {setRerender, RUN, cancelRun} from './run.js?v=1.26.0-beta.4';
+import {openRestore, importAnswer} from './restore.js?v=1.26.0-beta.5';
+import {loadAll, D, syncCustomCards, CONTACT} from './data.js?v=1.26.0-beta.5';
+import {S, save, deck, restoreTrees, useSlot} from './store.js?v=1.26.0-beta.5';
+import {h, closePop, popover} from './ui.js?v=1.26.0-beta.5';
+import {copyReport} from './report.js?v=1.26.0-beta.5';
+import {renderDeck} from './deck.js?v=1.26.0-beta.5';
+import {renderTurn} from './turn.js?v=1.26.0-beta.5';
+import {renderSettings} from './settings.js?v=1.26.0-beta.5';
+import {renderCredits} from './credits.js?v=1.26.0-beta.5';
+import {renderCardSettings} from './cardsettings.js?v=1.26.0-beta.5';
+import {setRerender, RUN, cancelRun} from './run.js?v=1.26.0-beta.5';
 
 const MAIN = [
   ['turn', 'ソリティア', renderTurn],

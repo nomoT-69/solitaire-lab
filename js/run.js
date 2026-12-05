@@ -1,7 +1,7 @@
-import {D, itemInputs, staminaTriggered} from './data.js?v=1.26.0-beta.4';
-import {S, save, deck} from './store.js?v=1.26.0-beta.4';
-import {buildSetup} from './setup.js?v=1.26.0-beta.4';
-import {startSolve, cancelSolve, resumeSolve, canResume, noDrinkSolve, cancelNoDrink, claimSpeculativeNoDrink, discardSpeculativeNoDrink} from './solver.js?v=1.26.0-beta.4';
+import {D, itemInputs, staminaTriggered} from './data.js?v=1.26.0-beta.5';
+import {S, save, deck} from './store.js?v=1.26.0-beta.5';
+import {buildSetup} from './setup.js?v=1.26.0-beta.5';
+import {startSolve, cancelSolve, resumeSolve, canResume, noDrinkSolve, cancelNoDrink, claimSpeculativeNoDrink, discardSpeculativeNoDrink} from './solver.js?v=1.26.0-beta.5';
 export {canResume};
 
 let lastOpts = null;

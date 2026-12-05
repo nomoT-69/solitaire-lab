@@ -1,4 +1,4 @@
-import {parseSequence} from './dsl.mjs?v=1.26.0-beta.4';
+import {parseSequence} from './dsl.mjs?v=1.26.0-beta.5';
 
 export function parseCsv(text){
   const rows=[];let row=[],f='',q=false;

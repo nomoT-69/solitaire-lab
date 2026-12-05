@@ -1,5 +1,5 @@
-import {ZERO,ONE,R,add as addR,mul as mulR,cmp as cmpR,str,toNum} from '../src/rational.mjs?v=1.26.0-beta.4';
-import {createEngine} from './tecnai.mjs?v=1.26.0-beta.4';
+import {ZERO,ONE,R,add as addR,mul as mulR,cmp as cmpR,str,toNum} from '../src/rational.mjs?v=1.26.0-beta.5';
+import {createEngine} from './tecnai.mjs?v=1.26.0-beta.5';
 const add=(x,y)=>{if(x.n===0n)return y;if(y.n===0n)return x;if(y.d===1n)return {n:x.n+y.n*x.d,d:x.d};if(x.d===1n)return {n:y.n+x.n*y.d,d:y.d};return addR(x,y);};
 const mul=(x,y)=>{if(x.n===0n||y.n===0n)return ZERO;if(x.n===x.d)return y;if(y.n===y.d)return x;if(x.d===1n&&y.d===1n)return {n:x.n*y.n,d:1n};return mulR(x,y);};
 const cmp=(x,y)=>{if(x===y)return 0;if(x.d===y.d)return x.n<y.n?-1:x.n>y.n?1:0;return cmpR(x,y);};
@@ -15,7 +15,7 @@ export function tecnaiModel(data,setup,target,options={}){
     choices:s=>{const cs=E.choices(s).map(a=>({...a,raw:a}));if(co)sortActs(E,cs);return cs;},
     branches(s,a){let bs=E.transition(s,a.raw??a).branches;if(co)bs=sortBranches(E,bs);return bs.map((b,index)=>({p:rat(b.p),pFloat:b.p[0]/b.p[1],s:b.s,index}));}};
 }
-export {heatCapScore} from './estimate.mjs?v=1.26.0-beta.4';
+export {heatCapScore} from './estimate.mjs?v=1.26.0-beta.5';
 export const sortActs=(E,cs)=>{const k=new Map(cs.map(a=>[a,E.canonAct(a.raw??a)]));return cs.sort((x,y)=>k.get(x)<k.get(y)?-1:k.get(x)>k.get(y)?1:0);};
 export const sortBranches=(E,bs)=>{const k=bs.map(b=>({b,c:E.canon(b.s)}));k.sort((x,y)=>x.c<y.c?-1:x.c>y.c?1:x.b.s.score-y.b.s.score);return k.map(x=>{x.b.canon=x.c;return x.b;});};
 
