@@ -1,7 +1,7 @@
-import {prepareTomahawk} from './tomahawk.mjs?v=1.26.0-beta.3';
-import {heatCapScore} from './estimate.mjs?v=1.26.0-beta.3';
-import {ZERO,ONE,R,add,mul,cmp,str,toNum} from '../src/rational.mjs?v=1.26.0-beta.3';
-import {evalPolicyExact} from '../src/policy-eval.mjs?v=1.26.0-beta.3';
+import {prepareTomahawk} from './tomahawk.mjs?v=1.26.0-beta.4';
+import {heatCapScore} from './estimate.mjs?v=1.26.0-beta.4';
+import {ZERO,ONE,R,add,mul,cmp,str,toNum} from '../src/rational.mjs?v=1.26.0-beta.4';
+import {evalPolicyExact} from '../src/policy-eval.mjs?v=1.26.0-beta.4';
 
 const LIMITS=['TIME_LIMIT','STATE_LIMIT','MEMORY_LIMIT','GROWTH_LIMIT'];
 export function solveBeyondGoalOnGraph(model,pr,opts={}){

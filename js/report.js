@@ -1,8 +1,8 @@
-import {D, CONTACT} from './data.js?v=1.26.0-beta.3';
-import {S, deck} from './store.js?v=1.26.0-beta.3';
-import {buildSetup} from './setup.js?v=1.26.0-beta.3';
-import {itemsFor} from './run.js?v=1.26.0-beta.3';
-import {h} from './ui.js?v=1.26.0-beta.3';
+import {D, CONTACT} from './data.js?v=1.26.0-beta.4';
+import {S, deck} from './store.js?v=1.26.0-beta.4';
+import {buildSetup} from './setup.js?v=1.26.0-beta.4';
+import {itemsFor} from './run.js?v=1.26.0-beta.4';
+import {h} from './ui.js?v=1.26.0-beta.4';
 
 export function reportText(note = '') {
   const dk = deck();

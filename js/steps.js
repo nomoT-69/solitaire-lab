@@ -1,6 +1,6 @@
-import {S, STANCES, save} from './store.js?v=1.26.0-beta.3';
-import {D} from './data.js?v=1.26.0-beta.3';
-import {h, fmt} from './ui.js?v=1.26.0-beta.3';
+import {S, STANCES, save} from './store.js?v=1.26.0-beta.4';
+import {D} from './data.js?v=1.26.0-beta.4';
+import {h, fmt} from './ui.js?v=1.26.0-beta.4';
 
 const ST = Object.fromEntries(STANCES);
 const MAX_ROWS = 3000;
