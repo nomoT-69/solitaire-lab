@@ -1,4 +1,4 @@
-import {evalPolicyExact} from '../src/policy-eval.mjs?v=1.26.0-beta.5';
+import {evalPolicyExact} from '../src/policy-eval.mjs?v=1.26.0-beta.6';
 
 export function materialize(model, plan, maxOps, checkTime, continueAfterGoal = false, checkChoice = null) {
   const nodes = [], goals = new Map(), visited = new Map();

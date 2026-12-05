@@ -1,8 +1,8 @@
-import {D, search, calcDefaults, checkCalcSettings, unsupported, syncCustomCards, CSV_FILES, loadUserCsv, saveUserCsv} from './data.js?v=1.26.0-beta.5';
-import {S, save} from './store.js?v=1.26.0-beta.5';
-import {h, toast} from './ui.js?v=1.26.0-beta.5';
-import {loadData} from '../engine/talos/data.mjs?v=1.26.0-beta.5';
-import {startInspect, cancelInspect} from './solver.js?v=1.26.0-beta.5';
+import {D, search, calcDefaults, checkCalcSettings, unsupported, syncCustomCards, CSV_FILES, loadUserCsv, saveUserCsv} from './data.js?v=1.26.0-beta.6';
+import {S, save} from './store.js?v=1.26.0-beta.6';
+import {h, toast} from './ui.js?v=1.26.0-beta.6';
+import {loadData} from '../engine/talos/data.mjs?v=1.26.0-beta.6';
+import {startInspect, cancelInspect} from './solver.js?v=1.26.0-beta.6';
 
 const SNIPPETS = [['行動＋1', 'cardUsesRemaining+=1'], ['1枚ドロー', 'drawCard'], ['スコア＋N', 'score+={N}'], ['熱意＋N', 'enthusiasm+={N}'],
   ['強気にする', 'setStance(strength)'], ['温存にする', 'setStance(preservation)'], ['のんびりにする', 'setStance(leisure)']];

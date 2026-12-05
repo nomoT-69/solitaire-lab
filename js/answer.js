@@ -1,13 +1,13 @@
-import {eotOf} from './steps.js?v=1.26.0-beta.5';
-import {D} from './data.js?v=1.26.0-beta.5';
-import {S, save, deck, STANCES} from './store.js?v=1.26.0-beta.5';
-import {h, pic, fmt, toast, qtip} from './ui.js?v=1.26.0-beta.5';
-import {RUN, startRun, cancelRun, lastBudget, betterThan, resumeRun, canResume, phaseSig, loopProblems} from './run.js?v=1.26.0-beta.5';
-import {validate, entries, zoneOf, growthAssumed} from './phase.js?v=1.26.0-beta.5';
-import {orderText, critText, isHorizonRestricted, statusOf} from './result.js?v=1.26.0-beta.5';
-import {turnEnd, canExpand, expandSolve, noDrinkRunning} from './solver.js?v=1.26.0-beta.5';
-import {buildNextPhase, playPath} from './nextturn.js?v=1.26.0-beta.5';
-import {copyReport} from './report.js?v=1.26.0-beta.5';
+import {eotOf} from './steps.js?v=1.26.0-beta.6';
+import {D} from './data.js?v=1.26.0-beta.6';
+import {S, save, deck, STANCES} from './store.js?v=1.26.0-beta.6';
+import {h, pic, fmt, toast, qtip} from './ui.js?v=1.26.0-beta.6';
+import {RUN, startRun, cancelRun, lastBudget, betterThan, resumeRun, canResume, phaseSig, loopProblems} from './run.js?v=1.26.0-beta.6';
+import {validate, entries, zoneOf, growthAssumed} from './phase.js?v=1.26.0-beta.6';
+import {orderText, critText, isHorizonRestricted, statusOf} from './result.js?v=1.26.0-beta.6';
+import {turnEnd, canExpand, expandSolve, noDrinkRunning} from './solver.js?v=1.26.0-beta.6';
+import {buildNextPhase, playPath} from './nextturn.js?v=1.26.0-beta.6';
+import {copyReport} from './report.js?v=1.26.0-beta.6';
 
 const EXTRA_NAME = {ev: '期待最終点', floor: '最低最終点'};
 const num1 = x => x === null || x === undefined ? '—' : (Math.round(x * 10) / 10).toLocaleString('ja-JP');
@@ -207,11 +207,28 @@ function drinkLine(R) {
 }
 function nextView(R, interim) {
   const b = R.best;
+  const ms = R.maxScore;
+  const evNum = R.objective === 'beyondGoal' ? b?.evNum : R.natural?.evNum;
+  const flNum = R.objective === 'beyondGoal' ? b?.floorNum : R.natural?.floorNum;
+  const showZeroScore = !interim && b && b.pNum === 0 && (ms != null || evNum != null);
+  const msLabel = ms?.exact ? '最高点' : '最高点（探索範囲）';
+  const msTip = ms?.exact
+    ? 'どう引いても取れる最大の最終点（厳密）'
+    : '探索した範囲で取れる最大の最終点（これより高い場合があります）';
   return h('div.nextv', {},
     h('div.nmain', {}, R.nextIcon ? pic(R.nextIcon.kind, R.nextIcon.id, R.next, 64) : null, h('div.ntext', R.next || '—')),
-    b && R.objective === 'beyondGoal' && h('div.kpis', {}, kpi('達成率', b.pText, '', '目標点に届く確率'), kpi('届いたときの平均点', b.evIfReachedNum == null ? (b.pNum === 0 ? '届かない' : '—') : fmt(Math.round(b.evIfReachedNum)), b.evIfReachedNum == null ? '' : '点', '目標点に届いた場合の、最終点の平均（届かない場合は含めない）。手は、届かない場合も含めた平均で選んでいます'), kpi('最低最終点', b.floorNum == null || b.pNum === 0 ? '—' : fmt(Math.round(b.floorNum)), b.floorNum == null || b.pNum === 0 ? '' : '点', '一番悪い引きのときの最終点')),
-    b && R.objective === 'beyondGoal' && h('p.hint', (b.evIfReachedNum == null && b.pNum === 0 && b.evNum != null ? `届かない場合の平均 ${fmt(Math.round(b.evNum))}点（参考）・` : '') + `ドリンク ${num1(b.dNum)}本・手数 ${num1(b.aNum)}回（比べていません）`),
-    b && R.objective !== 'beyondGoal' && h('div.kpis', {}, kpi('達成率', b.pText, '', R.loop ? 'ループの点を含めた達成率（ソリティアのあとのループのターンの点も含めて、目標点に届く確率の下限）' : '目標点に届く確率'), kpi('ドリンク（使う）', num1(b.dNum), '本', 'このあと使う（飲む）ドリンクの本数の見込み（引く札によって変わる数の平均）。残る本数ではありません'), kpi('手数', num1(b.aNum), '回', 'このあと札やドリンクを使う回数の見込み（平均）')),
+    b && R.objective === 'beyondGoal' && b.pNum === 0 && h('div.kpis', {},
+      kpi('達成率', b.pText, '', '目標点に届く確率'),
+      kpi('期待最終点', evNum == null ? '—' : fmt(Math.round(evNum)), evNum == null ? '' : '点', '目標点に届かないため、期待最終点が最も高くなる手順を選んでいます'),
+      kpi(msLabel, ms == null ? '—' : fmt(ms.value), ms == null ? '' : '点', msTip)),
+    b && R.objective === 'beyondGoal' && b.pNum !== 0 && h('div.kpis', {}, kpi('達成率', b.pText, '', '目標点に届く確率'), kpi('届いたときの平均点', b.evIfReachedNum == null ? (b.pNum === 0 ? '届かない' : '—') : fmt(Math.round(b.evIfReachedNum)), b.evIfReachedNum == null ? '' : '点', '目標点に届いた場合の、最終点の平均（届かない場合は含めない）。手は、届かない場合も含めた平均で選んでいます'), kpi('最低最終点', b.floorNum == null || b.pNum === 0 ? '—' : fmt(Math.round(b.floorNum)), b.floorNum == null || b.pNum === 0 ? '' : '点', '一番悪い引きのときの最終点')),
+    b && R.objective === 'beyondGoal' && h('p.hint', (b.pNum === 0 && flNum != null ? `最低最終点 ${fmt(Math.round(flNum))}点・` : '') + `ドリンク ${num1(b.dNum)}本・手数 ${num1(b.aNum)}回（比べていません）`),
+    b && R.objective !== 'beyondGoal' && showZeroScore && h('div.kpis', {},
+      kpi('達成率', b.pText, '', R.loop ? 'ループの点を含めた達成率（ソリティアのあとのループのターンの点も含めて、目標点に届く確率の下限）' : '目標点に届く確率'),
+      kpi(msLabel, ms == null ? '—' : fmt(ms.value), ms == null ? '' : '点', msTip),
+      kpi('期待最終点', evNum == null ? '—' : fmt(Math.round(evNum)), evNum == null ? '' : '点', '目標点に届かないため、期待最終点が最も高くなるおすすめ手順の平均点です')),
+    b && R.objective !== 'beyondGoal' && showZeroScore && h('p.hint', (flNum != null ? `最低最終点 ${fmt(Math.round(flNum))}点・` : '') + '目標点に届かないため、期待最終点が最も高くなるおすすめ手順を表示しています'),
+    b && R.objective !== 'beyondGoal' && !showZeroScore && h('div.kpis', {}, kpi('達成率', b.pText, '', R.loop ? 'ループの点を含めた達成率（ソリティアのあとのループのターンの点も含めて、目標点に届く確率の下限）' : '目標点に届く確率'), kpi('ドリンク（使う）', num1(b.dNum), '本', 'このあと使う（飲む）ドリンクの本数の見込み（引く札によって変わる数の平均）。残る本数ではありません'), kpi('手数', num1(b.aNum), '回', 'このあと札やドリンクを使う回数の見込み（平均）')),
     !interim && drinkLine(R));
 }
 export const loopPct = x => x == null ? '—' : pct(x);
@@ -288,8 +305,13 @@ function resultView(R, rerender, {checkList} = {}) {
     ? `この答えは、指定した達成率 ${R.criterion}% に届いていません。操作数上限内で見つかった中で一番よい手順です。数手進めて「ここから局面を作る」で計算し直すと届く手順が見つかることがあります。`
     : `この答えは、指定した達成率 ${R.criterion}% に届いていません。時間内に見つかった中で一番よい手順です。「続きから計算する」で届く手順が見つかることがあります。`));
   const ms = R.maxScore;
-  if (b && b.pNum === 0 && kind === 'optimal') add(h('p.warnline', '目標点に届く手順がありません（届く最大 0%）。' + (ms?.exact && !ms.reached ? `どう引いても、最大で ${fmt(ms.value)} 点です。` : '')));
-  else if (ms?.exact && !ms.reached) add(h('p.hint', `どう打っても、取れる点は最大で ${fmt(ms.value)} 点です（目標点に届かない）。`));
+  if (b && b.pNum === 0 && (kind === 'optimal' || (ms?.exact && !ms.reached))) {
+    add(h('p.warnline', '目標点に届く手順がありません（届く最大 0%）。' + (ms?.exact && !ms.reached ? `どう引いても、最大で ${fmt(ms.value)} 点です。` : ms && !ms.reached ? `探索した範囲では、最大で ${fmt(ms.value)} 点です。` : '')));
+  } else if (b && b.pNum === 0 && ms && !ms.reached) {
+    add(h('p.warnline', `探索した範囲では目標点に届きませんでした（この範囲での最大 ${fmt(ms.value)} 点）。`));
+  } else if (ms?.exact && !ms.reached) {
+    add(h('p.hint', `どう打っても、取れる点は最大で ${fmt(ms.value)} 点です（目標点に届かない）。`));
+  }
   if (R.firstMoves && !R.firstMoves.error) add(firstMovesView(R));
   if (R.tree) {
     S.play ||= {steps: []};

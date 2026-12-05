@@ -1,6 +1,6 @@
 {
  "app": "Solitaire Lab",
- "gui": "1.26.0-beta.5",
+ "gui": "1.26.0-beta.6",
  "engine": {
   "name": "Aegis（Tecnai＋Javelin＋Tomahawk）",
   "commit": "f39853e",

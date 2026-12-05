@@ -1,4 +1,4 @@
-import {cardVariant,sharedAbilityItem,LATE_CARD_USED_EFFECTS} from './data.mjs?v=1.26.0-beta.5';
+import {cardVariant,sharedAbilityItem,LATE_CARD_USED_EFFECTS} from './data.mjs?v=1.26.0-beta.6';
 const LATE_IDS=new Set(LATE_CARD_USED_EFFECTS.flatMap(x=>x.ids));
 const gcd=(a,b)=>{while(b){const t=a%b;a=b;b=t;}return a;};
 function q(n,d){if(!Number.isSafeInteger(n)||!Number.isSafeInteger(d)||d<=0)throw Error('TALOS_RATIONAL_OVERFLOW');const g=gcd(n,d);return [n/g,d/g];}
@@ -599,9 +599,9 @@ export function createEngine(data,setup,options={}){
 }
 
 export async function loadDataFromDir(dirUrl,settings=null){
-  const {readFile}=await import('node:fs/promises');const {loadData,applyOverrides}=await import('./data.mjs?v=1.26.0-beta.5');
+  const {readFile}=await import('node:fs/promises');const {loadData,applyOverrides}=await import('./data.mjs?v=1.26.0-beta.6');
   const r=f=>readFile(new URL(f,dirUrl),'utf8');
   const csv={skillCards:await r('skill_cards.csv'),pDrinks:await r('p_drinks.csv'),pItems:await r('p_items.csv'),customizations:await r('customizations.csv')};
-  if(settings){const {applySettings}=await import('./settings.mjs?v=1.26.0-beta.5');return applySettings(loadData(csv),settings);}
+  if(settings){const {applySettings}=await import('./settings.mjs?v=1.26.0-beta.6');return applySettings(loadData(csv),settings);}
   return applyOverrides(loadData(csv));
 }

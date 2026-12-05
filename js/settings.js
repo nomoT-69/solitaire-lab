@@ -1,8 +1,8 @@
-import {D} from './data.js?v=1.26.0-beta.5';
-import {S, save, replaceAll, defaultSettings, exportData} from './store.js?v=1.26.0-beta.5';
-import {h, sel, num, toast} from './ui.js?v=1.26.0-beta.5';
-import {orderText, critText} from './result.js?v=1.26.0-beta.5';
-import {copyReport} from './report.js?v=1.26.0-beta.5';
+import {D} from './data.js?v=1.26.0-beta.6';
+import {S, save, replaceAll, defaultSettings, exportData} from './store.js?v=1.26.0-beta.6';
+import {h, sel, num, toast} from './ui.js?v=1.26.0-beta.6';
+import {orderText, critText} from './result.js?v=1.26.0-beta.6';
+import {copyReport} from './report.js?v=1.26.0-beta.6';
 
 const ORDERS = ['dpa', 'dap', 'pda', 'pad', 'adp', 'apd'];
 

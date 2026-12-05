@@ -1,7 +1,7 @@
-import {D, checkCalcSettings, unsupported, itemInputs} from './data.js?v=1.26.0-beta.5';
-import {firedOf, targetLeft} from './setup.js?v=1.26.0-beta.5';
-import {S, save, deck, newPhase, defaultParams} from './store.js?v=1.26.0-beta.5';
-import {h, num, sel} from './ui.js?v=1.26.0-beta.5';
+import {D, checkCalcSettings, unsupported, itemInputs} from './data.js?v=1.26.0-beta.6';
+import {firedOf, targetLeft} from './setup.js?v=1.26.0-beta.6';
+import {S, save, deck, newPhase, defaultParams} from './store.js?v=1.26.0-beta.6';
+import {h, num, sel} from './ui.js?v=1.26.0-beta.6';
 
 export const MAX_DRINKS = 4;
 export const ZONES = [['hand', '手札', '1'], ['held', '保留', '2'], ['discard', '捨て札', '3'], ['removed', '除外', '4'], ['deck', '山札（自動）', '0']];
