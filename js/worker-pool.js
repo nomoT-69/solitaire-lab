@@ -996,6 +996,20 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
         };
       }
 
+      const markUnexpandable = tree => {
+        if (!tree || !tree.cut) return tree;
+        if (tree.key !== undefined && keepKeys.has(tree.key)) return tree;
+        const nodes = Array.isArray(tree.nodes)
+          ? tree.nodes.map(n => (n && n.cut ? {...n, key: undefined, expandable: false} : n))
+          : tree.nodes;
+        return {...tree, key: undefined, expandable: false, nodes};
+      };
+      if (finalOut.tree?.cut && !(finalOut.tree.key !== undefined && keepKeys.has(finalOut.tree.key))) {
+        finalOut = {...finalOut, tree: markUnexpandable(finalOut.tree)};
+      }
+      if (finalOut.alt?.tree?.cut && !(finalOut.alt.tree.key !== undefined && keepKeys.has(finalOut.alt.tree.key))) {
+        finalOut = {...finalOut, alt: {...finalOut.alt, tree: markUnexpandable(finalOut.alt.tree)}};
+      }
       for (const k of [...expandTargets.keys()]) {
         if (!keepKeys.has(k)) expandTargets.delete(k);
       }
@@ -1235,7 +1249,11 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     return true;
   }
 
-  function canExpand() {
+  function canExpand(key) {
+    if (key !== undefined && key !== null) {
+      if (expandTargets.has(key)) return true;
+      return Boolean(mainWorker && (partial || resumable || followable));
+    }
     return Boolean(
       (mainWorker && (partial || resumable || followable))
       || (partial && expandTargets.size > 0),
@@ -1243,7 +1261,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
   }
 
   function expandSolve(key, path, cb) {
-    if (!canExpand()) return false;
+    if (!canExpand(key)) return false;
     const target = expandTargets.get(key);
     const w = target ? target.worker : mainWorker;
     const localKey = target ? target.localKey : key;

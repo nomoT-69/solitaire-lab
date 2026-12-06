@@ -25,14 +25,15 @@ export function solveJavelin(model,opts={}){
   const GOAL=mk(ONE,ZERO,ZERO,ZERO,ZERO),STOP=mk(ZERO,ZERO,ZERO,ZERO,ZERO);
   const RG=new Map();const rg=g=>{let r=RG.get(g);if(!r){r=R(g);RG.set(g,r);}return r;};
   const E=model.engine&&model.engine.transition?model.engine:null;
-  if(E?.readsScore?.())throw Error('SCORE_DEPENDENCE');
   const probs=new Map();const rat=p=>{const k=p[0]+'/'+p[1];let r=probs.get(k);if(!r){r=R(p[0],p[1]);probs.set(k,r);}return r;};
+  const keepScore=Boolean(E?.readsScore?.());
   const W=E?(s,x)=>E.withScore(s,x):(s,x)=>model.withScore(s,x);
-  const keyOf=E?s=>s.key:s=>model.solKey(s);
+  const baseKeyOf=E?s=>s.key:s=>model.solKey(s);
+  const keyOf=keepScore?s=>baseKeyOf(s)+'#sc='+s.score:baseKeyOf;
   const choicesOf=E?s=>E.choices(s):s=>model.choices(s);
   const branchesOf=E?(s,a)=>E.transition(s,a).branches.map(b=>({p:rat(b.p),pf:b.p[0]/b.p[1],g:b.s.score-s.score,s:b.s})):(s,a)=>model.branches(s,a).map(b=>({p:b.p,pf:b.pFloat??toNum(b.p),g:b.s.score-s.score,s:b.s}));
   const aMin=E?ONE:ZERO;
-  const useDom=dominance&&E&&E.heatMonotone&&E.heatMonotone()&&!useEv&&!useFl;
+  const useDom=!keepScore&&dominance&&E&&E.heatMonotone&&E.heatMonotone()&&!useEv&&!useFl;
   const domIdx=useDom?new Map():null;let domHits=0;
   const rootNeed=model.target-model.root.score;
   const started=Date.now();let memoSize=opts.memo?opts.memo.size:0,expanded=0,transitions=0,pruned=0,memoHits=0,horizonCut=0,cutReused=0,visits=0;
@@ -43,7 +44,7 @@ export function solveJavelin(model,opts={}){
     if(e.acts)return e.acts;expanded++;
     const cs=choicesOf(e.s);
     e.acts=cs.map((a,i)=>{const t0=PF?now():0;const br=branchesOf(e.s,a);transitions++;if(PF)PF.trMs+=now()-t0;
-      for(const b of br){b.cs=b.s;b.cs=W(b.s,0);b.ck=keyOf(b.cs);if(useDom){b.dk=E.domKey(b.cs);b.h=E.domVal(b.cs);}b.s=null;}
+      for(const b of br){b.cs=keepScore?b.s:W(b.s,0);b.ck=keyOf(b.cs);if(useDom){b.dk=E.domKey(b.cs);b.h=E.domVal(b.cs);}b.s=null;}
       let h=0;for(const b of br)h+=b.pf*(HS?HS(b.cs,b.g):b.g);
       const ord=br.map((_,j)=>j).sort((x,y)=>br[y].pf-br[x].pf);
       return {i,type:a.type,drink:a.type==='drink',skip:a.type==='skip',h,br,ord};});
@@ -97,7 +98,7 @@ export function solveJavelin(model,opts={}){
     const x={lo,hi,v:best,act:bestAct,cut:T.t};e.iv.push(x);return x;
   }
   let status='complete',reason=null,root=null;
-  const s0=W(model.root,0);const rootKey=keyOf(s0);
+  const s0=keepScore?model.root:W(model.root,0);const rootKey=keyOf(s0);
   try{root=rootNeed<=0?{v:GOAL,lo:-Infinity,hi:0,act:-1}:value(rootKey,s0,maxOps,rootNeed);}
   catch(e){if(!['TIME_LIMIT','MEMO_LIMIT'].includes(e.message))throw e;status='incomplete';reason=e.message;}
   if(PF){let acts=0,unused=0,brAll=0,brUnused=0,unusedPre=0,brUnusedPre=0;const byType={};for(const e of memo.values())if(e.acts)for(const A of e.acts){acts++;brAll+=A.br.length;if(!A.used){unused++;brUnused+=A.br.length;byType[A.type]=(byType[A.type]||0)+1;if(A.pre0){unusedPre++;brUnusedPre+=A.br.length;}}}
@@ -118,7 +119,7 @@ export function solveJavelin(model,opts={}){
       if(out.length>=maxN||((out.length&1023)===0&&Date.now()-t0>maxT))throw Error('EXTRACT_LIMIT');
       const node={id:out.length,key:model.v6key(s),choice:null,edges:[]};out.push(node);seen.set(sk,node.id);
       if(n<=0)return node.id;
-      const e=memo.get(keyOf(W(s,0))+'|'+k);const x=e?.iv.find(x=>x.lo<=n&&n<=x.hi);if(!x)throw Error('EXTRACT_MEMO');
+      const e=memo.get(keyOf(keepScore?s:W(s,0))+'|'+k);const x=e?.iv.find(x=>x.lo<=n&&n<=x.hi);if(!x)throw Error('EXTRACT_MEMO');
       if(x.act<0)return node.id;
       const acts=model.choices(s);const act=acts[e.acts[x.act].i];
       const br=model.branches(s,act);node.choice=act.raw??act;

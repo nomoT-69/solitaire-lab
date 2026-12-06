@@ -34,28 +34,56 @@ class PcWorker {
     this.dead = false;
     this.id = null;
     this.es = null;
-    this.idPromise = fetch(PC_BASE() + '__pc/new', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})
-      .then(r => r.json())
-      .then(({id}) => {
-        this.id = id;
-        if (this.dead) {
-          fetch(PC_BASE() + '__pc/kill?id=' + id, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => {});
-          return null;
-        }
-        this.es = new EventSource(PC_BASE() + '__pc/events?id=' + id);
-        this.es.onmessage = e => { if (!this.dead) this.onmessage?.({data: JSON.parse(e.data)}); };
-        this.es.onerror = () => { if (!this.dead && this.es?.readyState === 2) this.onerror?.({message: 'PC の計算とのつながりが切れました（サーバーを閉じましたか？）'}); };
-        return id;
-      })
-      .catch(e => { if (!this.dead) this.onerror?.({message: 'PC の計算につなげません：' + e.message}); return null; });
+    this.idPromise = fetch(PC_BASE() + '__pc/new', {method: 'POST'}).then(async r => {
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok || !data?.id) {
+        const err = new Error(
+          data.error || (r.status === 429
+            ? 'PC セッションの上限を超えました（不要なタブを閉じるか、しばらく待ってからやり直してください）'
+            : `HTTP ${r.status}`)
+        );
+        err.status = r.status;
+        throw err;
+      }
+      return data;
+    }).then(({id}) => {
+      this.id = id;
+      if (this.dead) {
+        fetch(PC_BASE() + '__pc/kill?id=' + id, {method: 'POST'}).catch(() => {});
+        return null;
+      }
+      this.es = new EventSource(PC_BASE() + '__pc/events?id=' + id);
+      this.es.onmessage = e => { if (!this.dead) this.onmessage?.({data: JSON.parse(e.data)}); };
+      this.es.onerror = () => { if (!this.dead && this.es?.readyState === 2) this.onerror?.({message: 'PC の計算とのつながりが切れました（サーバーを閉じましたか？）'}); };
+      return id;
+    }).catch(e => {
+      if (!this.dead) {
+        this.dead = true;
+        const message = e?.status === 429 ? e.message : 'PC の計算につなげません：' + e.message;
+        this.onerror?.({message, status: e?.status});
+      }
+      return null;
+    });
     this.chain = this.idPromise;
   }
   postMessage(m) {
     if (this.dead) return;
     const payload = this.role ? {...m, role: m.role || this.role} : m;
-    this.chain = this.chain.then(() => (this.dead || !this.id
-      ? null
-      : fetch(PC_BASE() + '__pc/send?id=' + this.id, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)})));
+    this.chain = this.chain.then(async () => {
+      if (this.dead || !this.id) return null;
+      const r = await fetch(PC_BASE() + '__pc/send?id=' + this.id, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
+      if (!r.ok && !this.dead) {
+        const data = await r.json().catch(() => ({}));
+        this.dead = true;
+        this.onerror?.({message: data.error || `PC への送信に失敗しました（HTTP ${r.status}）`, status: r.status});
+      }
+      return r;
+    }).catch(e => {
+      if (!this.dead) {
+        this.dead = true;
+        this.onerror?.({message: 'PC の計算につなげません：' + e.message});
+      }
+    });
   }
   terminate() {
     if (this.dead) return;
@@ -63,9 +91,9 @@ class PcWorker {
     this.es?.close();
     this.es = null;
     if (this.id) {
-      fetch(PC_BASE() + '__pc/kill?id=' + this.id, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => {});
+      fetch(PC_BASE() + '__pc/kill?id=' + this.id, {method: 'POST'}).catch(() => {});
     } else {
-      this.idPromise.then(id => { if (id) fetch(PC_BASE() + '__pc/kill?id=' + id, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => {}); });
+      this.idPromise.then(id => { if (id) fetch(PC_BASE() + '__pc/kill?id=' + id, {method: 'POST'}).catch(() => {}); });
     }
   }
 }
@@ -128,7 +156,7 @@ export function startSolve({setup, target, opts, calcSettings, follow = null, sp
 export function canResume() { return pool.canResume(); }
 export function resumeSolve(maxMs, handlers) { return pool.resumeSolve(maxMs, handlers); }
 export function cancelSolve() { pool.cancelSolve(); }
-export const canExpand = () => pool.canExpand();
+export const canExpand = key => pool.canExpand(key);
 export function expandSolve(key, path, cb) { return pool.expandSolve(key, path, cb); }
 export const isRunning = () => pool.isRunning();
 
