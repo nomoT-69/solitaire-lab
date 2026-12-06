@@ -1,7 +1,7 @@
 
-import {cardVariant, sharedAbilityItem, LATE_CARD_USED_EFFECTS} from '../talos/data.mjs?v=1.26.0-beta.6';
-import {CM} from '../talos/engine.mjs?v=1.26.0-beta.6';
-import {checkSetupNumbers, STANCES, CFP_PROVISIONAL} from '../talos/tecnai.mjs?v=1.26.0-beta.6';
+import {cardVariant, sharedAbilityItem, LATE_CARD_USED_EFFECTS} from '../talos/data.mjs?v=1.26.0';
+import {CM} from '../talos/engine.mjs?v=1.26.0';
+import {checkSetupNumbers, STANCES, CFP_PROVISIONAL} from '../talos/tecnai.mjs?v=1.26.0';
 
 export const IR_SCHEMA_VERSION = 1;
 export const CSV_FILES = ['skill_cards.csv', 'p_drinks.csv', 'p_items.csv', 'customizations.csv'];

@@ -1,5 +1,5 @@
-import {D, has, imgUrl} from './data.js?v=1.26.0-beta.6';
-import {S} from './store.js?v=1.26.0-beta.6';
+import {D, has, imgUrl} from './data.js?v=1.26.0';
+import {S} from './store.js?v=1.26.0';
 
 export function h(tag, attrs = {}, ...kids) {
   if (attrs === null || typeof attrs !== 'object' || attrs instanceof Node || Array.isArray(attrs)) { kids.unshift(attrs); attrs = {}; }
@@ -87,15 +87,133 @@ export function toast(msg) {
   setTimeout(() => t.classList.add('out'), 1800); setTimeout(() => t.remove(), 2300);
 }
 
-export const num = (label, value, onchange, {step = 1, min = null, max = null, hint = '', width = 7} = {}) =>
-  h('label.f', {}, h('span.fl', label), h('input', {type: 'number', inputmode: 'numeric', value: value ?? '', step, min, max, style: {width: width + 'em'},
+export const num = (label, value, onchange, {step = 1, min = null, max = null, hint = '', width = 7, hudKey = null} = {}) =>
+  h('label.f', {}, h('span.fl', label), h('input', {type: 'number', inputmode: 'numeric', value: value ?? '', step, min, max, style: {width: width + 'em'}, 'data-hud-key': hudKey || null,
     onchange: e => onchange(e.target.value === '' ? null : Number(e.target.value))}), hint && h('span.hint', hint));
 
-export const sel = (label, value, options, onchange) =>
-  h('label.f', {}, label && h('span.fl', label), h('select', {onchange: e => onchange(e.target.value)},
+export const sel = (label, value, options, onchange, {hudKey = null} = {}) =>
+  h('label.f', {}, label && h('span.fl', label), h('select', {'data-hud-key': hudKey || null, onchange: e => onchange(e.target.value)},
     options.map(([v, t]) => h('option', {value: v, selected: String(v) === String(value)}, t))));
 
 export const fmt = n => n === null || n === undefined ? '—' : Number(n).toLocaleString('ja-JP');
+
+let dlgSeq = 0;
+export function attachDialogLightDismiss(dlg) {
+  dlg.setAttribute('closedby', 'any');
+  if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+    const outside = e => {
+      const r = dlg.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    dlg.addEventListener('pointerdown', e => { pressedOutside = outside(e); });
+    dlg.addEventListener('pointerup', e => {
+      if (pressedOutside && outside(e)) dlg.close('');
+      pressedOutside = false;
+    });
+  }
+  return dlg;
+}
+
+function legacyCopy(text) {
+  const prev = document.activeElement;
+  const field = document.createElement('textarea');
+  field.value = text;
+  field.setAttribute('readonly', '');
+  field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0;pointer-events:none';
+  document.body.append(field);
+  field.select();
+  try { return document.execCommand('copy'); }
+  catch { return false; }
+  finally {
+    field.remove();
+    prev?.focus?.({preventScroll: true});
+  }
+}
+
+export async function copyText(text) {
+  if (navigator.clipboard?.writeText) {
+    try { await navigator.clipboard.writeText(text); return true; } catch {}
+  }
+  return legacyCopy(text);
+}
+
+export function modalAlert(message, {title = 'お知らせ', okLabel = '閉じる'} = {}) {
+  return new Promise(resolve => {
+    const tid = 'sl-dlg-title-' + (++dlgSeq);
+    const okBtn = h('button.pri', {type: 'submit', value: 'ok', autofocus: true}, okLabel);
+    const dlg = attachDialogLightDismiss(h('dialog.modal-dlg', {'aria-labelledby': tid},
+      h('h1', {id: tid}, title),
+      h('p.dlg-msg', String(message ?? '')),
+      h('form.dlg-actions', {method: 'dialog'}, okBtn)));
+    dlg.addEventListener('close', () => {
+      dlg.returnValue = '';
+      dlg.remove();
+      resolve();
+    }, {once: true});
+    document.body.append(dlg);
+    dlg.showModal();
+  });
+}
+
+export function modalConfirm(message, {title = '確認', okLabel = 'OK', cancelLabel = 'キャンセル', danger = false} = {}) {
+  return new Promise(resolve => {
+    const tid = 'sl-dlg-title-' + (++dlgSeq);
+    const cancelBtn = h('button', {type: 'submit', value: 'cancel', autofocus: true}, cancelLabel);
+    const okBtn = h('button', {type: 'submit', class: danger ? 'danger' : 'pri', value: 'ok'}, okLabel);
+    const dlg = attachDialogLightDismiss(h('dialog.modal-dlg', {'aria-labelledby': tid},
+      h('h1', {id: tid}, title),
+      h('p.dlg-msg', String(message ?? '')),
+      h('form.dlg-actions', {method: 'dialog'}, cancelBtn, okBtn)));
+    dlg.addEventListener('close', () => {
+      const ok = dlg.returnValue === 'ok';
+      dlg.returnValue = '';
+      dlg.remove();
+      resolve(ok);
+    }, {once: true});
+    document.body.append(dlg);
+    dlg.showModal();
+  });
+}
+
+export function modalPrompt(message, defaultValue = '', {title = '入力', placeholder = '', okLabel = '決定', cancelLabel = 'キャンセル', inputType = 'text', validate = null} = {}) {
+  return new Promise(resolve => {
+    const tid = 'sl-dlg-title-' + (++dlgSeq);
+    const inp = h('input', {type: inputType, value: defaultValue ?? '', placeholder, autofocus: true});
+    const errEl = h('p.warnline', {role: 'alert', hidden: true});
+    const form = h('form', {method: 'dialog'},
+      h('label.dlg-field', {}, h('span.dlg-msg', String(message ?? '')), inp),
+      errEl,
+      h('div.dlg-actions', {},
+        h('button', {type: 'button', onclick: () => dlg.close('cancel')}, cancelLabel),
+        h('button.pri', {type: 'submit', value: 'ok'}, okLabel)));
+    form.addEventListener('submit', e => {
+      if (validate) {
+        const msg = validate(inp.value);
+        if (msg) {
+          e.preventDefault();
+          errEl.textContent = msg;
+          errEl.hidden = false;
+          inp.focus();
+          return;
+        }
+      }
+      dlg.returnValue = 'ok';
+    });
+    const dlg = attachDialogLightDismiss(h('dialog.modal-dlg', {'aria-labelledby': tid},
+      h('h1', {id: tid}, title),
+      form));
+    dlg.addEventListener('close', () => {
+      const res = dlg.returnValue === 'ok' ? inp.value : null;
+      dlg.returnValue = '';
+      dlg.remove();
+      resolve(res);
+    }, {once: true});
+    document.body.append(dlg);
+    dlg.showModal();
+    if (defaultValue) inp.select?.();
+  });
+}
 
 export const qtip = text => h('span.qtip', {'data-tip': text, tabIndex: 0, 'aria-label': text, role: 'note'}, '?');
 let tipEl = null, tipFor = null;

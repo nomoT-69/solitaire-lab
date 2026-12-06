@@ -1,7 +1,7 @@
-import {D, search, hifOk, unsupported, PLAN_NAME, lifeOn, lifeAble} from './data.js?v=1.26.0-beta.6';
-import {S, save, uid, deck, newDeck} from './store.js?v=1.26.0-beta.6';
-import {h, pic, cardTile, popover, toast} from './ui.js?v=1.26.0-beta.6';
-import {variantKey} from './nextturn.js?v=1.26.0-beta.6';
+import {D, search, hifOk, unsupported, PLAN_NAME, lifeOn, lifeAble} from './data.js?v=1.26.0';
+import {S, save, uid, deck, newDeck} from './store.js?v=1.26.0';
+import {h, pic, cardTile, popover, toast, modalConfirm, modalPrompt} from './ui.js?v=1.26.0';
+import {variantKey} from './nextturn.js?v=1.26.0';
 
 let tab = 'cards', query = '', plusPref = true, withFree = true, resScroll = 0;
 const RARITIES = ['SSR', 'SR', 'R', 'N'];
@@ -17,11 +17,11 @@ export function renderDeck(root, rerender) {
     h('div.decklist', S.decks.map(d => h('button.deckbtn', {class: d.id === S.deckId ? 'on' : '', onclick: () => { S.deckId = d.id; save(); rerender(); }},
       h('b', d.name), h('small', `札${d.cards.length}・ドリンク${d.drinks.length}・Pアイテム${d.items.length}`)))),
     h('div.row', {},
-      h('button', {onclick: () => { const n = prompt('新しいデッキの名前', 'デッキ' + (S.decks.length + 1)); if (!n) return; const d = newDeck(n); S.decks.push(d); S.deckId = d.id; save(); rerender(); }}, '＋ 新しいデッキ'),
+      h('button', {onclick: async () => { const n = await modalPrompt('新しいデッキの名前', 'デッキ' + (S.decks.length + 1), {title: '新しいデッキ', okLabel: '作る'}); if (!n?.trim()) return; const d = newDeck(n.trim()); S.decks.push(d); S.deckId = d.id; save(); rerender(); }}, '＋ 新しいデッキ'),
       dk && h('button', {onclick: () => { const d = structuredClone(dk); d.id = uid(); d.name += ' のコピー'; S.decks.push(d); S.deckId = d.id; save(); rerender(); }}, '複製')),
     dk && h('div.row', {},
-      h('button', {onclick: () => { const n = prompt('デッキの名前', dk.name); if (n) { dk.name = n; touch(); rerender(); } }}, '名前を変える'),
-      h('button.danger', {onclick: () => { if (!confirm(`「${dk.name}」を消しますか？`)) return; S.decks = S.decks.filter(d => d !== dk); S.deckId = S.decks[0]?.id || null; save(); rerender(); }}, '消す')),
+      h('button', {onclick: async () => { const n = await modalPrompt('デッキの名前', dk.name, {title: '名前を変える', okLabel: '変更する'}); if (n?.trim()) { dk.name = n.trim(); touch(); rerender(); } }}, '名前を変える'),
+      h('button.danger', {onclick: async () => { if (!(await modalConfirm(`「${dk.name}」を消しますか？`, {title: 'デッキを消す', okLabel: '消す', danger: true}))) return; S.decks = S.decks.filter(d => d !== dk); S.deckId = S.decks[0]?.id || null; save(); rerender(); }}, '消す')),
     h('p.note', 'デッキはこの PC のブラウザに自動で保存されます。ファイルへの書き出しは「設定」から。'));
 
   if (!dk) { root.append(h('div.cols', {}, left, h('section.panel', {}, h('p.empty', '「＋ 新しいデッキ」のボタンでデッキを作ってください。')))); return; }

@@ -1,4 +1,4 @@
-import {cmp, parse, R} from '../engine/src/rational.mjs?v=1.26.0-beta.6';
+import {cmp, parse, R} from '../engine/src/rational.mjs?v=1.26.0';
 
 export const DEFAULT_BROWSER_BUDGET_MIB = 2400;
 export const DEFAULT_HEAP_BUDGET_MIB = 3000;
@@ -288,6 +288,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
   let nextPoolTreeKey = 1;
   let activeTimer = null;
   let noDrinkState = null;
+  const workerCsvMap = new WeakMap();
 
   function hardware() {
     if (typeof getHardware === 'function') return getHardware() || {};
@@ -306,6 +307,18 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     const w = createWorker(role);
     activeWorkers.add(w);
     return w;
+  }
+
+  function postForWorker(w, msg, {csv = null, tecnaiWasmModule = null} = {}) {
+    if (!isPcMode() && csv) {
+      if (workerCsvMap.get(w) !== csv) {
+        workerCsvMap.set(w, csv);
+        w.postMessage({type: 'init', csv});
+      }
+      postWithWasm(w, msg, {tecnaiWasmModule});
+    } else {
+      postWithWasm(w, csv ? {...msg, csv} : msg, {tecnaiWasmModule});
+    }
   }
 
   function releaseWorker(w, {keepWarm = true, maxIdle = MAX_BROWSER_POOL_SIZE} = {}) {
@@ -418,7 +431,6 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       id: genId,
       genId,
       role: 'noDrink',
-      csv,
       setup,
       target,
       calcSettings,
@@ -427,7 +439,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       ...(Number.isFinite(maxHeapMiB) ? {maxHeapMiB} : {}),
       dropAfterCall: true,
     };
-    postWithWasm(w, msg, {tecnaiWasmModule});
+    postForWorker(w, msg, {csv, tecnaiWasmModule});
     return st;
   }
 
@@ -464,16 +476,23 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       killWorker(mainWorker);
       mainWorker = null;
     }
+    prewarmedMain = null;
     resumable = false;
     followable = false;
     partial = false;
     clearExpandState();
   }
 
-  function reserveGeneration({reuseFollow = false} = {}) {
+  let prewarmedMain = null;
+
+  function reserveGeneration({reuseFollow = false, prewarmMain = false} = {}) {
     const canReuse = Boolean(reuseFollow && mainWorker && followable);
     if (!canReuse) {
       cancelSolve();
+      if (prewarmMain) {
+        prewarmedMain = acquireWorker('main');
+        mainWorker = prewarmedMain;
+      }
     } else {
       ++solveGen;
       clearTimer();
@@ -482,7 +501,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     return {genId: solveGen, reuse: canReuse};
   }
 
-  function runTableWorker(genId, {csv, setup, target, opts, calcSettings, maxMs, budgetMiB, tecnaiWasmModule}, onDone) {
+  function runTableWorker(genId, {csv, setup, target, opts, calcSettings, maxMs, budgetMiB, tecnaiWasmModule, precompiledIrJson = null}, onDone) {
     if (genId !== solveGen) return;
     const w = acquireWorker('table');
     const finish = msg => {
@@ -503,11 +522,11 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       id: genId,
       genId,
       role: 'table',
-      csv,
       setup,
       target,
       calcSettings,
       maxMs,
+      ...(precompiledIrJson ? {precompiledIrJson} : {}),
       ...(Number.isFinite(budgetMiB) ? {maxEstMiB: budgetMiB, maxHeapMiB: budgetMiB} : {}),
       opts: {
         ...opts,
@@ -516,7 +535,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       },
       dropAfterCall: true,
     };
-    postWithWasm(w, msg, {tecnaiWasmModule});
+    postForWorker(w, msg, {csv, tecnaiWasmModule});
   }
 
   function startSolve({
@@ -527,6 +546,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     calcSettings,
     follow = null,
     tecnaiWasmModule = null,
+    precompiledIrJson = null,
     speculativeNoDrink = null,
     reservedGenId = null,
     reservedReuse = false,
@@ -544,6 +564,8 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       genId = r.genId;
       reuse = r.reuse;
     }
+    const preMain = prewarmedMain;
+    prewarmedMain = null;
 
     const tStart = Date.now();
     const maxMs = Number.isFinite(opts?.maxMs) ? Math.max(1, Math.floor(opts.maxMs)) : 60_000;
@@ -608,7 +630,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
         });
       }
 
-      if (!reuse) mainWorker = acquireWorker('main');
+      if (!reuse) mainWorker = preMain || acquireWorker('main');
       const w = mainWorker;
       let waitingTable = false;
       w.onmessage = e => {
@@ -652,6 +674,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
                 maxMs: rem,
                 budgetMiB: tBudget,
                 tecnaiWasmModule,
+                precompiledIrJson,
               }, tableMsg => {
                 waitingTable = false;
                 handlers.table?.(tableMsg);
@@ -693,18 +716,23 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
         id: genId,
         genId,
         role: 'main',
-        csv,
         calcSettings,
         setup,
         target,
         opts: outOpts,
         follow: reuse ? follow : null,
         reuse,
+        ...(precompiledIrJson ? {precompiledIrJson} : {}),
         ...(offloadTable ? {skipTable: true} : {}),
         ...(launchSpecNoDrink && pc ? {hasSideJob: true} : {}),
       };
-      postWithWasm(w, msg, {tecnaiWasmModule});
+      postForWorker(w, msg, {csv, tecnaiWasmModule});
       return genId;
+    }
+
+    if (preMain) {
+      if (mainWorker === preMain) mainWorker = null;
+      releaseWorker(preMain, {keepWarm: true});
     }
 
     resumable = false;
@@ -883,18 +911,17 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
             maxMs: rem,
             ...(anyTrapped && Array.isArray(opts.caps) ? {caps: opts.caps.slice(0, 1)} : {}),
           };
-          postWithWasm(w, {
+          postForWorker(w, {
             type: 'solve',
             id: genId,
             genId,
-            csv,
             calcSettings,
             setup,
             target,
             opts: fallbackOpts,
             follow: null,
             reuse: false,
-          }, {tecnaiWasmModule: null});
+          }, {csv, tecnaiWasmModule: null});
           return;
         }
         finalOut = {
@@ -971,6 +998,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
         maxMs: rem,
         budgetMiB: tBudget,
         tecnaiWasmModule,
+        precompiledIrJson,
       }, tableMsg => handlers.table?.(tableMsg));
     }
 
@@ -1060,15 +1088,15 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
         id: genId,
         genId,
         stageId,
-        csv,
         calcSettings,
         setup,
         target,
         opts: stageOpts,
         stage,
+        ...(precompiledIrJson ? {precompiledIrJson} : {}),
         dropAfterCall: stage.kind === 'cap',
       };
-      postWithWasm(w, msg, {tecnaiWasmModule});
+      postForWorker(w, msg, {csv, tecnaiWasmModule});
     }
 
     handlers.progress?.({
