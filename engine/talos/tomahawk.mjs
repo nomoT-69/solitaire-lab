@@ -182,6 +182,7 @@ export function solveTomahawk(model,opts){
   const canCut=cut&&(!extras.length||reduceX);
   const cutOk=id=>{if(!extras.length)return true;for(let ai=actStart.a[id];ai<actStart.a[id+1];ai++)if(actFlag.a[ai]&2)return false;return true;};
   const E=model.engine&&model.engine.transition?model.engine:null;
+  if(E?.readsScore?.())throw Error('SCORE_DEPENDENCE');
   const R0=opts.resume||null;
   const probIdx=R0?.probIdx??new Map(),probs=R0?.probs??[];
   const probOfR=r=>{const k=r.n+'/'+r.d;let i=probIdx.get(k);if(i===undefined){i=probs.length;probs.push(r);probIdx.set(k,i);}return i;};

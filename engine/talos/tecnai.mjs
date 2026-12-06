@@ -108,7 +108,7 @@ export function createEngine(data,setup,options={}){
     if(x.kind==='action'){if(x.rhs)scanExpr(x.rhs);for(const a of x.args||[])scanExpr(a);if(x.target)scanExpr(x.target);}
     else if(x.kind==='effect'){if(x.phase&&later(x.phase))continue;if(x.phase==='staminaDecreased')reads.add('nc');if(x.cond)scanExpr(x.cond);if(x.filter)scanExpr(x.filter);if(x.target)scanExpr(x.target);scanReads(x.body);}
     else if(x.kind==='cond')scanExpr(x.cond);}}
-  function scanExpr(e){if(!e)return;if(e.t==='id'){if(READ_FIELD[e.name])reads.add(READ_FIELD[e.name]);}
+  function scanExpr(e){if(!e)return;if(e.t==='id'){if(e.name==='score')readsScore=true;if(READ_FIELD[e.name])reads.add(READ_FIELD[e.name]);}
     else if(e.t==='call'){for(const a of e.args)scanExpr(a);if(e.target)scanExpr(e.target);}else if(e.t==='un')scanExpr(e.a);else if(e.t==='bin'){scanExpr(e.a);scanExpr(e.b);}}
   const scannedCards=new Set();
   function scanCard(card){if(scannedCards.has(card))return;scannedCards.add(card);
@@ -116,7 +116,7 @@ export function createEngine(data,setup,options={}){
     (function f(items){for(const x of items||[]){if(x.kind==='action'&&x.op==='call'&&x.name==='addCardToDeck'){const id=x.args[0]?.t==='num'?x.args[0].v:Number(x.args[0]?.name);const c=data.cards.get(id);if(c)scanCard(c);}
       else if(x.kind==='effect')f(x.body);}})(card.actions);
     (function f(items){for(const x of items||[]){if(x.kind==='action'&&x.op==='call'&&x.name==='addRandomUpgradedSSRCardToHand')for(const id of aojiruPool())scanCard(data.cards.get(id));else if(x.kind==='effect')f(x.body);}})(card.actions);}
-  let readsFrozen=false,heatMono=false,cfpProvisional=false,cfpRead=false;
+  let readsFrozen=false,heatMono=false,cfpProvisional=false,cfpRead=false,readsScore=false;
   const keep=f=>f==='pT'||f==='sT'?reads.has(f)||reads.has('pTsT'):reads.has(f);
 
   const types=[],typeIdx=new Map();
@@ -1073,7 +1073,7 @@ export function createEngine(data,setup,options={}){
       if(rank==='none')return [...LEFT_CANDS.entries()].map(([k,x])=>({key:k,s:x.s,acc:x.acc,opt:0,est:x.acc}));
       return [...LEFT_CANDS.entries()].map(([k,x])=>{const lv=Math.floor((rank==='lb'?(LB_LEFT=budget,loopValueLB(x.s)):loopOptimistic(x.s))+1e-9);return {key:k,s:x.s,acc:x.acc,opt:lv,est:x.acc+lv};});},
     setLoopExact:(k,v)=>LOOP_OVR.set(k,v),loopOverrides:()=>[...LOOP_OVR.entries()],clearLoopExact:()=>LOOP_OVR.clear(),drinkDef:id=>data.drinks.get(id),key:s=>s.key,types,cfg,defs,withScore,deckOrders,beliefs,canon,fromCanon,canonAct,trimCaches,
-    heatMonotone:()=>heatMono,domKey,domVal:s=>s.heat,
+    heatMonotone:()=>heatMono,readsScore:()=>readsScore,domKey,domVal:s=>s.heat,
     effsOf:s=>effTab[s.effs],ceOf:s=>effTab[s.ce],extraOf:s=>[s.strB,s.cardsUsed,s.turnUsed],isDead:deadRec,stats:()=>({beliefs:beliefs.length,effLists:effTab.length,types:types.length,keyFields:Object.keys(K).filter(f=>K[f])}),
     describe:s=>({hand:ms(s.hand),discard:ms(s.disc),removed:ms(s.rem),held:[...s.held].map(c=>name(c.charCodeAt(0)-BASE)),
       deck:beliefs[s.deck].cands.map(c=>({p:c.w[0]+'/'+c.w[1],bag:ms(c.bag),segs:c.segs.map(([n,f])=>({stars:n,fixed:ms(f)}))})),

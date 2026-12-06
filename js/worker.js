@@ -154,6 +154,8 @@ function tableAfter(model, r, base, left, post, t0, skipTable = false) {
   } else post('table', {rows: null, note: '時間内に比較表を作れませんでした'});
 }
 const ALPHA = {'95': Q.R(19, 20), '99': Q.R(99, 100), '100': Q.R(1)};
+const SCORE_DEPENDENCE_MSG = 'SCORE_DEPENDENCE：累積得点に依存する条件（if:score）を含む局面は、この計算経路では厳密に計算できません';
+const isScoreDep = x => /SCORE_DEPENDENCE/.test(String(x || ''));
 const pct = x => { const v = x * 100; if (v > 0 && v < 0.01) return Number(v.toPrecision(2)) + '%'; return (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')) + '%'; };
 
 self.onmessage = async e => {
@@ -192,6 +194,7 @@ self.onmessage = async e => {
           maxHeapMiB: ndMem,
         });
         if (w.trapped) { trapped = true; dropTecnaiWasmSession(); }
+        else if (w.fatal || isScoreDep(w.reason)) { sess?.dropInstance(); throw Error(SCORE_DEPENDENCE_MSG); }
         else if (w.fallback) sess?.dropInstance();
         else { native = w.result; if (sess.lastMemoryBytes > WASM_POOL_RESET_BYTES || m.dropAfterCall) sess.dropInstance(); }
       }
@@ -199,7 +202,10 @@ self.onmessage = async e => {
         {criterion: 'max', order: ['p', 'a'], maxMs: left(), maxEstMiB: ndMem, maxHeapMiB: ndMem, playOnLost: false, ...(trapped ? {caps: CAPS.slice(0, 1)} : {})});
       const ndKind = r.horizonFree === false && r.kind === 'optimal' ? 'restricted' : (r.kind || 'incomplete');
       post('noDrink', {result: r.best ? {pNum: r.best.pNum, pText: pct(r.best.pNum), kind: ndKind, ...(native ? {solver: r.solver} : {}), ms: Date.now() - t0} : {pNum: null, kind: ndKind, ms: Date.now() - t0}});
-    } catch (err) { post('error', {message: String(err?.message || err)}); }
+    } catch (err) {
+      const msg = String(err?.message || err);
+      post('error', isScoreDep(msg) ? {message: SCORE_DEPENDENCE_MSG, reason: 'SCORE_DEPENDENCE'} : {message: msg});
+    }
     return;
   }
   if (m.type === 'tableSolve') {
@@ -239,6 +245,11 @@ self.onmessage = async e => {
           const sess = tecnaiSessionFor(tMod, WASM_POOL_RESET_BYTES);
           const w = tryTecnaiWasmTable(sess, data, m.setup, m.target, {...tOpts, maxMs: Math.max(1, Math.floor(left() * 0.75))});
           if (w.trapped) dropTecnaiWasmSession();
+          else if (w.fatal || isScoreDep(w.reason)) {
+            sess?.dropInstance();
+            post('table', {rows: null, note: '累積得点に依存する条件があるため、比較表は作れません（SCORE_DEPENDENCE）'});
+            return;
+          }
           else if (w.fallback) sess?.dropInstance();
           else {
             res = w;
@@ -313,6 +324,11 @@ self.onmessage = async e => {
       if (w.trapped) {
         dropTecnaiWasmSession();
         post('stageResult', {stageId: m.stageId, ok: false, trapped: true, reason: 'TRAP'});
+        return;
+      }
+      if (w.fatal || isScoreDep(w.reason)) {
+        sess?.dropInstance();
+        post('stageResult', {stageId: m.stageId, ok: false, trapped: false, fatal: true, reason: 'SCORE_DEPENDENCE'});
         return;
       }
       if (w.fallback || !w.result) {
@@ -436,6 +452,7 @@ self.onmessage = async e => {
           onProgress: (stage, ms) => post('progress', {stage: '計算中（Wasm）：' + stage, ms}),
         });
         if (w.trapped) { trapped = true; dropTecnaiWasmSession(); }
+        else if (w.fatal || isScoreDep(w.reason)) { tecnaiSess?.dropInstance(); throw Error(SCORE_DEPENDENCE_MSG); }
         else if (w.fallback) { tecnaiSess?.dropInstance(); }
         else native = w.result;
       }
@@ -515,6 +532,9 @@ self.onmessage = async e => {
         if (w.trapped) {
           dropTecnaiWasmSession();
           base.caps = (base.caps || CAPS).slice(0, 1);
+        } else if (w.fatal || isScoreDep(w.reason)) {
+          tecnaiSess?.dropInstance();
+          throw Error(SCORE_DEPENDENCE_MSG);
         } else if (w.fallback) {
           tecnaiSess?.dropInstance();
         } else {
@@ -546,7 +566,8 @@ self.onmessage = async e => {
     post('result', {result: out});
     tableAfter(model, r, base, o.maxMs - (Date.now() - t0), post, t0, Boolean(m.skipTable));
   } catch (err) {
-    post('error', {message: String(err?.message || err)});
+    const msg = String(err?.message || err);
+    post('error', isScoreDep(msg) ? {message: SCORE_DEPENDENCE_MSG, reason: 'SCORE_DEPENDENCE'} : {message: msg});
   }
 };
 

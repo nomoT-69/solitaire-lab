@@ -1090,6 +1090,21 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
           allocatedMiB = Math.max(0, allocatedMiB - entry.budgetMiB);
           pendingStages--;
           if (d.trapped) anyTrapped = true;
+          if (d.fatal || /SCORE_DEPENDENCE/.test(String(d.reason || ''))) {
+            releaseWorker(w, {keepWarm: true});
+            finalized = true;
+            clearTimer();
+            killAllStageWorkers();
+            discardNoDrink(genId);
+            handlers.error?.({
+              type: 'error',
+              id: genId,
+              genId,
+              reason: 'SCORE_DEPENDENCE',
+              message: 'SCORE_DEPENDENCE：累積得点に依存する条件（if:score）を含む局面は、この計算経路では厳密に計算できません',
+            });
+            return;
+          }
           if (d.ok && d.exactWin) {
             if (d.result?.tree?.cut || d.result?.alt?.tree?.cut) pinnedWorkers.add(w);
             releaseWorker(w, {keepWarm: true});

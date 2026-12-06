@@ -792,6 +792,9 @@ export function tryTecnaiWasmSolve(session, data, setup, target, opts = {}) {
     if (callRes.unavailable) return {fallback: true, trapped: false};
     if (callRes.error) {
       session.dropInstance();
+      if (/SCORE_DEPENDENCE/.test(String(callRes.error))) {
+        return {fallback: false, trapped: false, fatal: true, reason: 'SCORE_DEPENDENCE'};
+      }
       return {fallback: true, trapped: false, reason: callRes.error};
     }
     tick();
@@ -871,6 +874,9 @@ export function tryTecnaiWasmBeyondGoal(session, data, setup, target, opts = {})
     if (callRes.unavailable) return {fallback: true, trapped: false};
     if (callRes.error) {
       session.dropInstance();
+      if (/SCORE_DEPENDENCE/.test(String(callRes.error))) {
+        return {fallback: false, trapped: false, fatal: true, reason: 'SCORE_DEPENDENCE'};
+      }
       return {fallback: true, trapped: false, reason: callRes.error};
     }
     tick();
@@ -945,6 +951,9 @@ export function tryTecnaiWasmNoDrink(
     if (callRes.unavailable) return {fallback: true, trapped: false};
     if (callRes.error) {
       session.dropInstance();
+      if (/SCORE_DEPENDENCE/.test(String(callRes.error))) {
+        return {fallback: false, trapped: false, fatal: true, reason: 'SCORE_DEPENDENCE'};
+      }
       return {fallback: true, trapped: false, reason: callRes.error};
     }
     tick();
@@ -1038,7 +1047,7 @@ export function tryTecnaiWasmStage(session, data, setup, target, opts = {}) {
   if (opts.beyondGoal) {
     if (stageKind === 'exact') {
       const bg = tryTecnaiWasmBeyondGoal(session, data, setup, target, {...opts, caps: []});
-      if (bg.fallback) return bg;
+      if (bg.fallback || bg.fatal) return bg;
       return {fallback: false, trapped: false, model: bg.result.model, result: bg.result};
     }
     const start = performance.now();
@@ -1092,6 +1101,9 @@ export function tryTecnaiWasmStage(session, data, setup, target, opts = {}) {
       if (callRes.unavailable) return {fallback: true, trapped: false};
       if (callRes.error) {
         session.dropInstance();
+        if (/SCORE_DEPENDENCE/.test(String(callRes.error))) {
+          return {fallback: false, trapped: false, fatal: true, reason: 'SCORE_DEPENDENCE'};
+        }
         return {fallback: true, trapped: false, reason: callRes.error};
       }
       tick();
@@ -1157,6 +1169,9 @@ export function tryTecnaiWasmStage(session, data, setup, target, opts = {}) {
     if (callRes.unavailable) return {fallback: true, trapped: false};
     if (callRes.error) {
       session.dropInstance();
+      if (/SCORE_DEPENDENCE/.test(String(callRes.error))) {
+        return {fallback: false, trapped: false, fatal: true, reason: 'SCORE_DEPENDENCE'};
+      }
       return {fallback: true, trapped: false, reason: callRes.error};
     }
     tick();
@@ -1258,6 +1273,9 @@ export function tryTecnaiWasmTable(session, data, setup, target, opts = {}) {
     if (callRes.unavailable) return {fallback: true, trapped: false};
     if (callRes.error) {
       session.dropInstance();
+      if (/SCORE_DEPENDENCE/.test(String(callRes.error))) {
+        return {fallback: false, trapped: false, fatal: true, reason: 'SCORE_DEPENDENCE'};
+      }
       return {fallback: true, trapped: false, reason: callRes.error};
     }
     const verified = verifyTecnaiTableRows(data, setup, target, callRes.result, opts, tick);

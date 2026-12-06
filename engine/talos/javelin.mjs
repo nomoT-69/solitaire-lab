@@ -25,6 +25,7 @@ export function solveJavelin(model,opts={}){
   const GOAL=mk(ONE,ZERO,ZERO,ZERO,ZERO),STOP=mk(ZERO,ZERO,ZERO,ZERO,ZERO);
   const RG=new Map();const rg=g=>{let r=RG.get(g);if(!r){r=R(g);RG.set(g,r);}return r;};
   const E=model.engine&&model.engine.transition?model.engine:null;
+  if(E?.readsScore?.())throw Error('SCORE_DEPENDENCE');
   const probs=new Map();const rat=p=>{const k=p[0]+'/'+p[1];let r=probs.get(k);if(!r){r=R(p[0],p[1]);probs.set(k,r);}return r;};
   const W=E?(s,x)=>E.withScore(s,x):(s,x)=>model.withScore(s,x);
   const keyOf=E?s=>s.key:s=>model.solKey(s);

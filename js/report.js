@@ -14,6 +14,7 @@ export function reportText(note = '') {
     aegis: {
       gui: D.version.gui,
       engine: D.version.engine.commit,
+      ...(D.version.engine?.wasmCommit ? {wasmCommit: D.version.engine.wasmCommit} : {}),
       ...(D.version.engine?.wasmSha256 ? {wasmSha256: D.version.engine.wasmSha256} : {}),
       data: D.version.data.commit,
       images: !!D.images,
