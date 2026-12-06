@@ -335,7 +335,23 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     }
   }
 
-  function killWorker(w) {
+  function resolveExpand(at, payload) {
+    const entry = expandCb.get(at);
+    if (!entry) return;
+    expandCb.delete(at);
+    entry.cb?.(payload);
+  }
+
+  function failPendingExpandsForWorker(w, error = '中止しました') {
+    for (const [at, entry] of [...expandCb.entries()]) {
+      if (entry.worker === w) {
+        expandCb.delete(at);
+        entry.cb?.({error});
+      }
+    }
+  }
+
+  function killWorker(w, {expandError = '中止しました'} = {}) {
     if (!w) return;
     activeWorkers.delete(w);
     pinnedWorkers.delete(w);
@@ -347,6 +363,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     w.onmessage = null;
     w.onerror = null;
     try { w.terminate(); } catch {}
+    failPendingExpandsForWorker(w, expandError);
   }
 
   function remapTree(tree, worker, genId) {
@@ -377,7 +394,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
   }
 
   function clearExpandState({keepIdle = true} = {}) {
-    for (const cb of expandCb.values()) cb({error: '中止しました'});
+    for (const entry of [...expandCb.values()]) entry.cb?.({error: '中止しました'});
     expandCb.clear();
     expandTargets.clear();
     for (const w of [...pinnedWorkers]) {
@@ -646,9 +663,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
         if (genId !== solveGen || mainWorker !== w) return;
         if (d.id !== genId && d.genId !== genId) return;
         if (d.type === 'expanded') {
-          const cb = expandCb.get(d.at);
-          expandCb.delete(d.at);
-          cb?.(d);
+          resolveExpand(d.at, d);
           return;
         }
         if (d.type === 'result') {
@@ -874,15 +889,13 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
               return;
             }
             if (d.type === 'expanded') {
-              const fn = expandCb.get(d.at);
-              expandCb.delete(d.at);
               if (d.tree) d.tree = remapTree(d.tree, w, genId);
-              fn?.(d);
+              resolveExpand(d.at, d);
             }
           };
-          w.onerror = () => {
+          w.onerror = e => {
             pinnedBusyWorkers.delete(w);
-            killWorker(w);
+            killWorker(w, {expandError: '展開用のスレッドで問題が起きました：' + (e?.message || '異常終了')});
             if (genId === solveGen) partial = expandTargets.size > 0;
           };
         } else {
@@ -933,7 +946,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
             const d = e.data;
             if (genId !== solveGen || mainWorker !== w) return;
             if (d.id !== genId && d.genId !== genId) return;
-            if (d.type === 'expanded') { const cb = expandCb.get(d.at); expandCb.delete(d.at); cb?.(d); return; }
+            if (d.type === 'expanded') { resolveExpand(d.at, d); return; }
             if (d.type === 'result') {
               resumable = Boolean(d.result?.resumable);
               followable = Boolean(d.result?.canFollow);
@@ -1191,7 +1204,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       const d = e.data;
       if (genId !== solveGen || mainWorker !== w) return;
       if (d.id !== genId && d.genId !== genId) return;
-      if (d.type === 'expanded') { const cb = expandCb.get(d.at); expandCb.delete(d.at); cb?.(d); return; }
+      if (d.type === 'expanded') { resolveExpand(d.at, d); return; }
       if (d.type === 'result') {
         resumable = Boolean(d.result?.resumable);
         followable = Boolean(d.result?.canFollow);
@@ -1222,7 +1235,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     if (!w) return false;
     const genId = solveGen;
     const at = ++expandSeq;
-    expandCb.set(at, cb);
+    expandCb.set(at, {cb, worker: w});
     if (target) {
       w.onmessage = e => {
         const d = e.data;
@@ -1233,11 +1246,14 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
           return;
         }
         if (d.type === 'expanded') {
-          const fn = expandCb.get(d.at);
-          expandCb.delete(d.at);
           if (d.tree) d.tree = remapTree(d.tree, w, genId);
-          fn?.(d);
+          resolveExpand(d.at, d);
         }
+      };
+      w.onerror = e => {
+        pinnedBusyWorkers.delete(w);
+        killWorker(w, {expandError: '展開用のスレッドで問題が起きました：' + (e?.message || '異常終了')});
+        if (genId === solveGen) partial = expandTargets.size > 0;
       };
     }
     w.postMessage({type: 'expand', id: genId, genId, at, key: localKey, path});

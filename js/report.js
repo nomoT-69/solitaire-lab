@@ -11,7 +11,14 @@ export function reportText(note = '') {
   try { if (dk && S.phase) ({setup, target} = buildSetup({deck: dk, phase: S.phase, cards: new Map(D.cards.map(c => [c.id, c])), items: itemsFor(dk)})); } catch {}
   const R = S.result;
   const o = {
-    aegis: {gui: D.version.gui, engine: D.version.engine.commit, data: D.version.data.commit, images: !!D.images, browser: navigator.userAgent},
+    aegis: {
+      gui: D.version.gui,
+      engine: D.version.engine.commit,
+      ...(D.version.engine?.wasmSha256 ? {wasmSha256: D.version.engine.wasmSha256} : {}),
+      data: D.version.data.commit,
+      images: !!D.images,
+      browser: navigator.userAgent,
+    },
     note, settings: S.settings, calcSettings: S.calcSettings, setup, target,
     mode: {saveDrinks: !!S.phase?.params?.saveDrinks, beyondGoal: !!S.phase?.params?.beyondGoal},
     result: R && {...(R.extractError ? {extractError: R.extractError} : {}), ...(R.loop ? {loop: {p: R.loop.p, pMean: R.loop.pMean, randomShare: R.loop.randomShare, exactShare: R.loop.exactShare, source: R.loop.source, stage: R.loop.stage}} : {}), kind: R.kind, optimalityProven: R.optimalityProven, best: R.best && {p: R.best.p, d: R.best.d, a: R.best.a}, next: R.next, solver: R.solver, trials: R.trials, ms: R.ms, budgetSec: R.budgetSec, steps: S.play?.steps?.map(s => s.label)},
