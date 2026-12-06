@@ -182,7 +182,6 @@ export function solveTomahawk(model,opts){
   const canCut=cut&&(!extras.length||reduceX);
   const cutOk=id=>{if(!extras.length)return true;for(let ai=actStart.a[id];ai<actStart.a[id+1];ai++)if(actFlag.a[ai]&2)return false;return true;};
   const E=model.engine&&model.engine.transition?model.engine:null;
-  if(E?.readsScore?.())throw Error('SCORE_DEPENDENCE');
   const R0=opts.resume||null;
   const probIdx=R0?.probIdx??new Map(),probs=R0?.probs??[];
   const probOfR=r=>{const k=r.n+'/'+r.d;let i=probIdx.get(k);if(i===undefined){i=probs.length;probs.push(r);probIdx.set(k,i);}return i;};
@@ -190,7 +189,9 @@ export function solveTomahawk(model,opts){
   if(R0){R0.probIdx=probIdx;R0.probs=probs;R0.probQ=probQ;}
   const probOfQ=p=>{if(p[1]<67108864&&p[0]<67108864){const k=p[0]*67108864+p[1];let i=probQ.get(k);if(i===undefined){i=probOfR(R(p[0],p[1]));probQ.set(k,i);}return i;}
     return probOfR(R(p[0],p[1]));};
-  const keyOf=E?s=>s.key:s=>model.solKey(s);
+  const keepScore=Boolean(E?.readsScore?.());
+  const baseKeyOf=E?s=>s.key:s=>model.solKey(s);
+  const keyOf=keepScore?s=>baseKeyOf(s)+'#sc='+s.score:baseKeyOf;
   const W=E?(s,x)=>E.withScore(s,x):(s,x)=>model.withScore(s,x);
   const choicesOf=E?s=>E.choices(s):s=>model.choices(s);
   const branchesOf=E?(s,a)=>{const bs=E.transition(s,a).branches;for(const b of bs)b.pi=probOfQ(b.p);return bs;}:(s,a)=>model.branches(s,a).map(b=>({pi:probOfR(b.p),pq:null,s:b.s}));
@@ -217,7 +218,9 @@ export function solveTomahawk(model,opts){
   let chk=0;const check=()=>{if(Date.now()-started>maxMs)throw Error('TIME_LIMIT');if(nodeK.n>maxStates)throw Error('STATE_LIMIT');
     if((++chk&63)===0){if(opts.maxHeapMiB&&heapMiB()>opts.maxHeapMiB)throw Error('MEMORY_LIMIT');if(opts.onEst)opts.onEst(estParts());if(opts.maxEstMiB&&estMiB()>opts.maxEstMiB)throw Error('MEMORY_LIMIT');}};
   function checkInvariance(s0,act,br){
-    const x=prepare?1000003:Math.max(1,Math.floor(rootNeed/2)),bx=branchesOf(W(s0,x),act);invarianceChecks++;
+    const x=prepare?1000003:Math.max(1,Math.floor(rootNeed/2)),sx=W(s0,x);
+    if(choicesOf(sx).length!==choicesOf(s0).length)throw Error('SCORE_DEPENDENCE');
+    const bx=branchesOf(sx,act);invarianceChecks++;
     if(bx.length!==br.length)throw Error('SCORE_DEPENDENCE');
     for(let i=0;i<br.length;i++){const a=br[i],b=bx[i];if(!sameProb(a,b)||b.s.score-a.s.score!==x||keyOf(a.s)!==keyOf(b.s))throw Error('SCORE_DEPENDENCE');}
   }
@@ -246,7 +249,7 @@ export function solveTomahawk(model,opts){
           for(const [c,v] of sum)if(v>(best.get(c)||0))best.set(c,v);}
         for(const [c,v] of best)reach[c]=(reach[c]||0)+r*v;}};
       ranForward=true;let fw=R0?.fw??null;fwRef=fw;
-      if(!fw){const s0=W(model.root,0);nodeK.push(maxOps);minNeed.push(rootNeed);pathGain.push(0);dropF.push(0);fw={k:maxOps,li:0,layer:[s0],layerFirst:0,ids:null,next:null,nextFirst:0};if(R0)R0.fw=fw;fwRef=fw;}
+      if(!fw){const s0=keepScore?model.root:W(model.root,0);nodeK.push(maxOps);minNeed.push(rootNeed);pathGain.push(0);dropF.push(0);fw={k:maxOps,li:0,layer:[s0],layerFirst:0,ids:null,next:null,nextFirst:0};if(R0)R0.fw=fw;fwRef=fw;}
       for(;fw.k>=0&&fw.layer.length;fw.k--){
         const k=fw.k;
         if(!fw.ids){fw.ids=new BigMap(opts.mapLimit);fw.next=[];fw.nextFirst=nodeK.n;fw.li=0;fw.live=0;fw.sink=-1;fw.hp={v:[],i:[]};fw.sc=[];maxLayer=Math.max(maxLayer,fw.layer.length);}
@@ -259,23 +262,24 @@ export function solveTomahawk(model,opts){
           if(k===0){if(choicesOf(s).length)horizonCut++;continue;}
           const need=minNeed.a[id];
           for(const act of choicesOf(s)){
-            const br=branchesOf(s,act);transitions++;if(transitions%checkEvery===0)checkInvariance(s,act,br);
+            const br=branchesOf(s,act);transitions++;if(!keepScore&&transitions%checkEvery===0)checkInvariance(s,act,br);
             actFlag.push((act.type==='drink'?1:0)|(act.type==='skip'?2:0));brStart.push(brChild.n);
             for(const b of br){
-              const g=b.s.score;if(!Number.isSafeInteger(g)||g<0)throw Error('NEGATIVE_GAIN');
+              const g=keepScore?b.s.score-s.score:b.s.score;if(!Number.isSafeInteger(g)||g<0)throw Error('NEGATIVE_GAIN');
               brGain.push(g);brProb.push(b.pi);
-              if(g>=rootNeed){brChild.push(-1);continue;}
+              if(keepScore?!prepare&&b.s.score>=model.target:g>=rootNeed){brChild.push(-1);continue;}
               const childNeed=need-g,ck=keyOf(b.s);let cid=ids.get(ck);
               const pg=pathGain.a[id]+g;
+              const nextSt=keepScore?b.s:(E?(b.s.score=0,b.s):W(b.s,0));
               if(cid===undefined&&stream){const sc=scoreOf(b.s,pg);
                 if(fw.live>=layerCap&&sc<=hMin(fw.hp,next,fw.sc)){
                   if(fw.sink<0){fw.sink=nodeK.n;nodeK.push(k-1);minNeed.push(1);pathGain.push(pg);dropF.push(1);next.push(null);fw.sc.push(-Infinity);}
                   dropped++;brChild.push(fw.sink);continue;}
-                cid=nodeK.n;ids.set(ck,cid);if(opts.onNode)opts.onNode(cid,b.s);nodeK.push(k-1);minNeed.push(Math.max(1,childNeed));pathGain.push(pg);dropF.push(0);next.push(E?(b.s.score=0,b.s):W(b.s,0));
+                cid=nodeK.n;ids.set(ck,cid);if(opts.onNode)opts.onNode(cid,b.s);nodeK.push(k-1);minNeed.push(Math.max(1,childNeed));pathGain.push(pg);dropF.push(0);next.push(nextSt);
                 const li2=next.length-1;fw.sc.push(sc);hPush(fw.hp,sc,li2);
                 if(++fw.live>layerCap){hMin(fw.hp,next,fw.sc);const [,j]=hPop(fw.hp);next[j]=null;dropF.a[fw.nextFirst+j]=1;dropped++;fw.live--;}
                 brChild.push(cid);continue;}
-              if(cid===undefined){cid=nodeK.n;ids.set(ck,cid);if(opts.onNode)opts.onNode(cid,b.s);nodeK.push(k-1);minNeed.push(Math.max(1,childNeed));pathGain.push(pg);dropF.push(0);next.push(E?(b.s.score=0,b.s):W(b.s,0));
+              if(cid===undefined){cid=nodeK.n;ids.set(ck,cid);if(opts.onNode)opts.onNode(cid,b.s);nodeK.push(k-1);minNeed.push(Math.max(1,childNeed));pathGain.push(pg);dropF.push(0);next.push(nextSt);
                 if(evictAt&&++fw.live>evictAt)evict(next,fw.nextFirst);}
               else{if(childNeed<minNeed.a[cid])minNeed.set(cid,Math.max(1,childNeed));if(pg>pathGain.a[cid]){pathGain.set(cid,pg);
                 if(stream){const j=cid-fw.nextFirst;if(j>=0&&next[j]!==null){const sc=scoreOf(next[j],pg);if(sc!==fw.sc[j]){fw.sc[j]=sc;hPush(fw.hp,sc,j);}}}}}
@@ -290,7 +294,7 @@ export function solveTomahawk(model,opts){
         if(layerCap&&lay.length>layerCap&&(opts.capScore||reach)){const idx=[],sc=new Float64Array(lay.length);for(let i=0;i<lay.length;i++)if(lay[i]!==null){idx.push(i);sc[i]=reach?(reach[lf+i]||0):opts.capScore(lay[i],pathGain.a[lf+i]);}
           idx.sort((x,y)=>(sc[y]-sc[x])||(pathGain.a[lf+y]-pathGain.a[lf+x])||(x-y));
           let keep=new Uint8Array(lay.length),kept=0;
-          if(opts.capKeep)for(const i of idx){if(kept>=layerCap)break;if(opts.capKeep.has(keyOf(lay[i]))){keep[i]=1;kept++;}}
+          if(opts.capKeep)for(const i of idx){if(kept>=layerCap)break;if(opts.capKeep.has(keyOf(lay[i]))||opts.capKeep.has(baseKeyOf(lay[i]))){keep[i]=1;kept++;}}
           if(opts.capMix){const byPg=idx.slice().sort((x,y)=>(pathGain.a[lf+y]-pathGain.a[lf+x])||(x-y));const q=Math.floor(layerCap*opts.capMix);for(let j=0;j<q;j++){keep[byPg[j]]=1;kept++;}}
           for(const i of idx){if(kept>=layerCap)break;if(!keep[i]){keep[i]=1;kept++;}}
           for(const i of idx)if(!keep[i]){lay[i]=null;dropF.a[lf+i]=1;dropped++;}}
@@ -495,7 +499,7 @@ export function solveTomahawk(model,opts){
     return {value:v,reached:reach,exact,atLeast:reach,note:reach?'目標以上（目標に届いた先は計算していない）':exact?'正確な最大（最大でもこの点）':dropped?'層の上限で絞った範囲での最大':'操作数の上限 '+maxOps+' の範囲での最大'};
   }
   function retarget(target2,o2={}){
-    if(dropped||!(target2<=model.target)||!maxGain||nodeK.n===0||maxNeedG)return null;
+    if(keepScore||dropped||!(target2<=model.target)||!maxGain||nodeK.n===0||maxNeedG)return null;
     const sl=g=>g.a.slice(0,g.n);
     const graph={nodeK:sl(nodeK),pathGain:sl(pathGain),actStart:sl(actStart),actFlag:sl(actFlag),brStart:sl(brStart),brChild:sl(brChild),brGain:sl(brGain),brProb:sl(brProb),
       probsR:probs.slice(),maxGain,forwardMs,stats:{transitions,invarianceChecks,horizonCut,maxLayer}};

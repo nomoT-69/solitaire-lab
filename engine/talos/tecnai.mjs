@@ -1071,7 +1071,7 @@ export function createEngine(data,setup,options={}){
       if(rank==='none')return [...LEFT_CANDS.entries()].map(([k,x])=>({key:k,s:x.s,acc:x.acc,opt:0,est:x.acc}));
       return [...LEFT_CANDS.entries()].map(([k,x])=>{const lv=Math.floor((rank==='lb'?(LB_LEFT=budget,loopValueLB(x.s)):loopOptimistic(x.s))+1e-9);return {key:k,s:x.s,acc:x.acc,opt:lv,est:x.acc+lv};});},
     setLoopExact:(k,v)=>LOOP_OVR.set(k,v),loopOverrides:()=>[...LOOP_OVR.entries()],clearLoopExact:()=>LOOP_OVR.clear(),drinkDef:id=>data.drinks.get(id),key:s=>s.key,types,cfg,defs,withScore,deckOrders,beliefs,canon,fromCanon,canonAct,trimCaches,
-    heatMonotone:()=>heatMono,readsScore:()=>readsScore,domKey,domVal:s=>s.heat,
+    heatMonotone:()=>heatMono&&!readsScore,readsScore:()=>readsScore,domKey,domVal:s=>s.heat,
     effsOf:s=>effTab[s.effs],ceOf:s=>effTab[s.ce],extraOf:s=>[s.strB,s.cardsUsed,s.turnUsed],isDead:deadRec,stats:()=>({beliefs:beliefs.length,effLists:effTab.length,types:types.length,keyFields:Object.keys(K).filter(f=>K[f])}),
     describe:s=>({hand:ms(s.hand),discard:ms(s.disc),removed:ms(s.rem),held:[...s.held].map(c=>name(c.charCodeAt(0)-BASE)),
       deck:beliefs[s.deck].cands.map(c=>({p:c.w[0]+'/'+c.w[1],bag:ms(c.bag),segs:c.segs.map(([n,f])=>({stars:n,fixed:ms(f)}))})),

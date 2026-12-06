@@ -334,11 +334,17 @@ function resultView(R, rerender, {checkList} = {}) {
           liveSt.heat != null && h('span', {}, '熱意：', h('b', fmt(liveSt.heat))),
           liveSt.uses != null && h('span', {}, '残り行動：', h('b', String(liveSt.uses))))));
     }
-    if (node.end && node.cut && !node.expandErr && canExpand()) {
+    if (node.end && node.cut && !node.expandErr && node.expandable !== false && canExpand(node.key)) {
       if (expanding !== node) { expanding = node; const tree = R.tree;
-        expandSolve(node.key, node.path, d => { expanding = null; if (d.tree) mergeSub(tree, nodeId, d.tree); else node.expandErr = d.error || '取り寄せられませんでした'; save(); rerender(); }); }
-      add(h('div.lbl', '次の手'), h('p.hint', '続きの手順を取り寄せています…'));
-    } else if (node.end && node.cut) {
+        if (!expandSolve(node.key, node.path, d => { expanding = null; if (d.tree) mergeSub(tree, nodeId, d.tree); else node.expandErr = d.error || '取り寄せられませんでした'; save(); rerender(); })) {
+          expanding = null; node.expandable = false;
+        }
+      }
+      if (expanding === node) {
+        add(h('div.lbl', '次の手'), h('p.hint', '続きの手順を取り寄せています…'));
+      }
+    }
+    if (node.end && node.cut && expanding !== node && (node.expandErr || node.expandable === false || !canExpand(node.key))) {
       add(h('div.lbl', 'この先の案内は省略しました'), h('p.hint', `答えが大きいので、この先の手順は画面に入れていません（この先の達成率 ${pct(node.p)}）。「ここから局面を作る」で計算し直すと、続きの手順が出ます。`),
         R.setup && deck()?.id === R.deckId && h('button.big.pri.wide', {disabled: making, onclick: () => makePhase(R, steps, rerender, true)}, making ? '作っています…' : 'ここから局面を作る →'),
         makeErr && h('p.warnline', '作れませんでした：' + makeErr));

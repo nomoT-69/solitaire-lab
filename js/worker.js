@@ -406,10 +406,11 @@ self.onmessage = async e => {
       defaultCaps: CAPS,
     });
     const {hasExplicitMaxOps, validExplicitMaxOps, maxHeapMiB, maxEstMiB} = budget;
+    const solveLeft = () => Math.max(0, Math.floor(budget.maxMs - (Date.now() - t0)));
     const base = {
       order: o.order.split(''),
       extras: o.extras,
-      maxMs: o.maxMs,
+      maxMs: budget.maxMs,
       maxStates: o.maxStates,
       maxHeapMiB,
       maxEstMiB,
@@ -429,7 +430,7 @@ self.onmessage = async e => {
       dropJob(); F = null;
       post('progress', {stage: '計算中（点数を伸ばす）', ms: Date.now() - t0});
       const onUpdate = interimPoster(post, t0, (u, ms, full) => summarize1(u?.model ?? model, u, o, ms, full));
-      const left = () => Math.max(0, Math.floor(o.maxMs - (Date.now() - t0)));
+      const left = solveLeft;
       const isPcBg = Boolean(self.tryPcTecnaiBeyondGoal);
       let native = null;
       let trapped = false, emittedFastStage = false;
@@ -484,7 +485,7 @@ self.onmessage = async e => {
         out.followed = true; out.canFollow = true;
         F = {...F, model, origPath: fr.origPath};
         post('result', {result: out});
-        tableAfter(model, fr, base, typeof fr.table === 'function' ? 0 : o.maxMs - (Date.now() - t0), post, t0);
+        tableAfter(model, fr, base, typeof fr.table === 'function' ? 0 : solveLeft(), post, t0);
         return;
       }
     }
@@ -506,7 +507,7 @@ self.onmessage = async e => {
     const tMod = !isPcSolve ? tecnaiModuleFrom(m) : null;
     const memBudget = {maxEstMiB: base.maxEstMiB, maxHeapMiB: base.maxHeapMiB};
     if (!m.follow && (self.tryPcTecnaiSolve || tMod)) {
-      const left = () => Math.max(0, Math.floor(o.maxMs - (Date.now() - t0)));
+      const left = solveLeft;
       const stageBase = o.criterion === 'max'
         ? (o.order === 'pa' ? '達成率と手数を計算中' : '手順を計算中')
         : `ドリンク温存・${o.criterion}% の前線を計算中`;
@@ -564,7 +565,7 @@ self.onmessage = async e => {
     const out = summarize(model, r, o, Date.now() - t0, true);
     out.canFollow = !hasExplicitMaxOps && !!F;
     post('result', {result: out});
-    tableAfter(model, r, base, o.maxMs - (Date.now() - t0), post, t0, Boolean(m.skipTable));
+    tableAfter(model, r, base, solveLeft(), post, t0, Boolean(m.skipTable));
   } catch (err) {
     const msg = String(err?.message || err);
     post('error', isScoreDep(msg) ? {message: SCORE_DEPENDENCE_MSG, reason: 'SCORE_DEPENDENCE'} : {message: msg});
