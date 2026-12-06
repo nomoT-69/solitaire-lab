@@ -1,8 +1,10 @@
-import {D} from './data.js?v=1.26.0-beta.6';
-import {compileWasmFromUrl, createWasmLoader, validateTecnaiWasmModule} from '../engine/tecnai-rs/wasm-bridge.mjs?v=1.26.0-beta.6';
-import {createWorkerPool} from './worker-pool.js?v=1.26.0-beta.6';
+import {D} from './data.js?v=1.26.0';
+import {defaultSettings as defaultCalcSettings, loadDataWithSettings} from '../engine/talos/settings.mjs?v=1.26.0';
+import {exportSetupIr} from '../engine/tecnai-rs/export-ir.mjs?v=1.26.0';
+import {compileWasmFromUrl, createWasmLoader, validateTecnaiWasmModule} from '../engine/tecnai-rs/wasm-bridge.mjs?v=1.26.0';
+import {createWorkerPool} from './worker-pool.js?v=1.26.0';
 
-const TECNAI_WASM_URL = new URL('../engine/tecnai-rs/tecnai.wasm?v=1.26.0-beta.6', import.meta.url);
+const TECNAI_WASM_URL = new URL('../engine/tecnai-rs/tecnai.wasm?v=1.26.0', import.meta.url);
 const tecnaiWasmLoader = createWasmLoader(async () => {
   const mod = await compileWasmFromUrl(TECNAI_WASM_URL);
   return mod && validateTecnaiWasmModule(mod) ? mod : null;
@@ -12,6 +14,19 @@ function getTecnaiWasmModule(maxMs) {
   const waitCap = Number.isFinite(maxMs) ? Math.floor(maxMs / 4) : undefined;
   return tecnaiWasmLoader.get(waitCap);
 }
+let irDataCache = {key: null, data: null};
+function compileSetupIrJson(csv, calcSettings, setup) {
+  if (!csv || !setup) return null;
+  try {
+    const key = JSON.stringify(calcSettings || null) + ':' + (csv.skillCards?.length || 0);
+    if (irDataCache.key !== key) {
+      irDataCache = {key, data: loadDataWithSettings(csv, calcSettings || defaultCalcSettings())};
+    }
+    return JSON.stringify(exportSetupIr(irDataCache.data, setup));
+  } catch {
+    return null;
+  }
+}
 
 class PcWorker {
   constructor(role = 'main') {
@@ -19,12 +34,12 @@ class PcWorker {
     this.dead = false;
     this.id = null;
     this.es = null;
-    this.idPromise = fetch(PC_BASE() + '__pc/new', {method: 'POST'})
+    this.idPromise = fetch(PC_BASE() + '__pc/new', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})
       .then(r => r.json())
       .then(({id}) => {
         this.id = id;
         if (this.dead) {
-          fetch(PC_BASE() + '__pc/kill?id=' + id, {method: 'POST'}).catch(() => {});
+          fetch(PC_BASE() + '__pc/kill?id=' + id, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => {});
           return null;
         }
         this.es = new EventSource(PC_BASE() + '__pc/events?id=' + id);
@@ -40,7 +55,7 @@ class PcWorker {
     const payload = this.role ? {...m, role: m.role || this.role} : m;
     this.chain = this.chain.then(() => (this.dead || !this.id
       ? null
-      : fetch(PC_BASE() + '__pc/send?id=' + this.id, {method: 'POST', body: JSON.stringify(payload)})));
+      : fetch(PC_BASE() + '__pc/send?id=' + this.id, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)})));
   }
   terminate() {
     if (this.dead) return;
@@ -48,16 +63,16 @@ class PcWorker {
     this.es?.close();
     this.es = null;
     if (this.id) {
-      fetch(PC_BASE() + '__pc/kill?id=' + this.id, {method: 'POST'}).catch(() => {});
+      fetch(PC_BASE() + '__pc/kill?id=' + this.id, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => {});
     } else {
-      this.idPromise.then(id => { if (id) fetch(PC_BASE() + '__pc/kill?id=' + id, {method: 'POST'}).catch(() => {}); });
+      this.idPromise.then(id => { if (id) fetch(PC_BASE() + '__pc/kill?id=' + id, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => {}); });
     }
   }
 }
 const PC_BASE = () => '/';
 const mkWorker = (role = 'main') => globalThis.PC_MODE
   ? new PcWorker(role)
-  : new Worker(new URL('./worker.js?v=1.26.0-beta.6', import.meta.url), {type: 'module'});
+  : new Worker(new URL('./worker.js?v=1.26.0', import.meta.url), {type: 'module'});
 
 const pool = createWorkerPool({
   createWorker: mkWorker,
@@ -65,8 +80,8 @@ const pool = createWorkerPool({
 });
 
 export function startSolve({setup, target, opts, calcSettings, follow = null, speculativeNoDrink = null}, handlers) {
-  const {genId, reuse} = pool.reserveGeneration({reuseFollow: !opts?.loopTab});
   const wantWasm = !globalThis.PC_MODE && !opts?.loopTab;
+  const {genId, reuse} = pool.reserveGeneration({reuseFollow: !opts?.loopTab, prewarm: wantWasm});
   if (wantWasm) {
     const waitStart = Date.now();
     getTecnaiWasmModule(opts?.maxMs).then(tecnaiWasmModule => {
@@ -78,6 +93,9 @@ export function startSolve({setup, target, opts, calcSettings, follow = null, sp
       const outSpecNd = speculativeNoDrink && Number.isFinite(speculativeNoDrink.maxMs) && waited > 0
         ? {...speculativeNoDrink, maxMs: Math.max(1, speculativeNoDrink.maxMs - waited)}
         : speculativeNoDrink;
+      const precompiledIrJson = tecnaiWasmModule && !reuse && !follow
+        ? compileSetupIrJson(D.csv, calcSettings, setup)
+        : null;
       pool.startSolve({
         csv: D.csv,
         setup,
@@ -86,6 +104,7 @@ export function startSolve({setup, target, opts, calcSettings, follow = null, sp
         calcSettings,
         follow: reuse ? follow : null,
         tecnaiWasmModule,
+        precompiledIrJson,
         speculativeNoDrink: outSpecNd,
         reservedGenId: genId,
         reservedReuse: reuse,
@@ -151,4 +170,3 @@ export function turnEnd({setup, target, calcSettings, path}, {done, error}) {
   w.onerror = e => { error('計算のスレッドで問題が起きました：' + (e.message || '読み込みの失敗')); w.terminate(); };
   w.postMessage({type: 'nextTurn', id: 1, csv: D.csv, setup, target, calcSettings, path});
 }
-

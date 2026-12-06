@@ -1,10 +1,12 @@
 {
  "app": "Solitaire Lab",
- "gui": "1.26.0-beta.6",
+ "gui": "1.26.0",
  "engine": {
   "name": "Aegis（Tecnai＋Javelin＋Tomahawk）",
-  "commit": "f39853e",
-  "date": "2026-12-02"
+  "commit": "a572939",
+  "date": "2026-12-06",
+  "wasmCommit": "92c523f",
+  "wasmSha256": "7092b8ab31d0"
  },
  "data": {
   "name": "gakumas-tools",
@@ -17,6 +19,6 @@
   "commit": "89d0840",
   "fetched": "2026-12-03"
  },
- "built": "2026-12-05",
+ "built": "2026-12-06",
  "variant": "画像あり"
 }

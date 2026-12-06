@@ -1,4 +1,4 @@
-import {cmp, parse, R} from '../engine/src/rational.mjs?v=1.26.0-beta.6';
+import {cmp, parse, R} from '../engine/src/rational.mjs?v=1.26.0';
 
 export const DEFAULT_BROWSER_BUDGET_MIB = 2400;
 export const DEFAULT_HEAP_BUDGET_MIB = 3000;
@@ -278,6 +278,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
   let idleWorkers = [];
   let activeWorkers = new Set();
   let pinnedWorkers = new Set();
+  let pinnedBusyWorkers = new Set();
   let mainWorker = null;
   let resumable = false;
   let followable = false;
@@ -288,6 +289,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
   let nextPoolTreeKey = 1;
   let activeTimer = null;
   let noDrinkState = null;
+  const workerCsvMap = new WeakMap();
 
   function hardware() {
     if (typeof getHardware === 'function') return getHardware() || {};
@@ -308,6 +310,18 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     return w;
   }
 
+  function postForWorker(w, msg, {csv = null, tecnaiWasmModule = null} = {}) {
+    if (!isPcMode() && csv) {
+      if (workerCsvMap.get(w) !== csv) {
+        workerCsvMap.set(w, csv);
+        w.postMessage({type: 'init', csv});
+      }
+      postWithWasm(w, msg, {tecnaiWasmModule});
+    } else {
+      postWithWasm(w, csv ? {...msg, csv} : msg, {tecnaiWasmModule});
+    }
+  }
+
   function releaseWorker(w, {keepWarm = true, maxIdle = MAX_BROWSER_POOL_SIZE} = {}) {
     if (!w) return;
     activeWorkers.delete(w);
@@ -321,10 +335,27 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     }
   }
 
-  function killWorker(w) {
+  function resolveExpand(at, payload) {
+    const entry = expandCb.get(at);
+    if (!entry) return;
+    expandCb.delete(at);
+    entry.cb?.(payload);
+  }
+
+  function failPendingExpandsForWorker(w, error = '中止しました') {
+    for (const [at, entry] of [...expandCb.entries()]) {
+      if (entry.worker === w) {
+        expandCb.delete(at);
+        entry.cb?.({error});
+      }
+    }
+  }
+
+  function killWorker(w, {expandError = '中止しました'} = {}) {
     if (!w) return;
     activeWorkers.delete(w);
     pinnedWorkers.delete(w);
+    pinnedBusyWorkers.delete(w);
     idleWorkers = idleWorkers.filter(x => x !== w);
     for (const [k, target] of expandTargets) {
       if (target.worker === w) expandTargets.delete(k);
@@ -332,6 +363,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     w.onmessage = null;
     w.onerror = null;
     try { w.terminate(); } catch {}
+    failPendingExpandsForWorker(w, expandError);
   }
 
   function remapTree(tree, worker, genId) {
@@ -361,17 +393,24 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     }
   }
 
-  function clearExpandState() {
-    for (const cb of expandCb.values()) cb({error: '中止しました'});
+  function clearExpandState({keepIdle = true} = {}) {
+    for (const entry of [...expandCb.values()]) entry.cb?.({error: '中止しました'});
     expandCb.clear();
     expandTargets.clear();
     for (const w of [...pinnedWorkers]) {
       pinnedWorkers.delete(w);
+      const wasBusy = pinnedBusyWorkers.delete(w);
       if (w !== mainWorker && !activeWorkers.has(w)) {
-        if (!isPcMode() && idleWorkers.length < MAX_BROWSER_POOL_SIZE) idleWorkers.push(w);
-        else { try { w.terminate(); } catch {} }
+        w.onmessage = null;
+        w.onerror = null;
+        if (!wasBusy && keepIdle && !isPcMode() && idleWorkers.length < MAX_BROWSER_POOL_SIZE) {
+          idleWorkers.push(w);
+        } else {
+          try { w.terminate(); } catch {}
+        }
       }
     }
+    pinnedBusyWorkers.clear();
   }
 
   function discardNoDrink(genId = undefined) {
@@ -418,7 +457,6 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       id: genId,
       genId,
       role: 'noDrink',
-      csv,
       setup,
       target,
       calcSettings,
@@ -427,7 +465,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       ...(Number.isFinite(maxHeapMiB) ? {maxHeapMiB} : {}),
       dropAfterCall: true,
     };
-    postWithWasm(w, msg, {tecnaiWasmModule});
+    postForWorker(w, msg, {csv, tecnaiWasmModule});
     return st;
   }
 
@@ -452,13 +490,18 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     return Boolean(noDrinkState && noDrinkState.status === 'pending');
   }
 
-  function cancelSolve({keepNoDrink = false} = {}) {
+  function cancelSolve({keepNoDrink = false, keepIdle = false} = {}) {
     ++solveGen;
     clearTimer();
     if (!keepNoDrink) discardNoDrink();
     for (const w of [...activeWorkers]) {
       if (keepNoDrink && noDrinkState?.worker === w) continue;
       killWorker(w);
+    }
+    if (!keepIdle) {
+      for (const w of [...idleWorkers]) {
+        killWorker(w);
+      }
     }
     if (mainWorker) {
       killWorker(mainWorker);
@@ -467,13 +510,16 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     resumable = false;
     followable = false;
     partial = false;
-    clearExpandState();
+    clearExpandState({keepIdle});
   }
 
-  function reserveGeneration({reuseFollow = false} = {}) {
+  function reserveGeneration({reuseFollow = false, prewarm = false, prewarmMain = false} = {}) {
     const canReuse = Boolean(reuseFollow && mainWorker && followable);
     if (!canReuse) {
-      cancelSolve();
+      cancelSolve({keepIdle: true});
+      if ((prewarm || prewarmMain) && !isPcMode() && idleWorkers.length === 0) {
+        idleWorkers.push(createWorker('main'));
+      }
     } else {
       ++solveGen;
       clearTimer();
@@ -482,7 +528,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     return {genId: solveGen, reuse: canReuse};
   }
 
-  function runTableWorker(genId, {csv, setup, target, opts, calcSettings, maxMs, budgetMiB, tecnaiWasmModule}, onDone) {
+  function runTableWorker(genId, {csv, setup, target, opts, calcSettings, maxMs, budgetMiB, tecnaiWasmModule, precompiledIrJson = null}, onDone) {
     if (genId !== solveGen) return;
     const w = acquireWorker('table');
     const finish = msg => {
@@ -503,11 +549,11 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       id: genId,
       genId,
       role: 'table',
-      csv,
       setup,
       target,
       calcSettings,
       maxMs,
+      ...(precompiledIrJson ? {precompiledIrJson} : {}),
       ...(Number.isFinite(budgetMiB) ? {maxEstMiB: budgetMiB, maxHeapMiB: budgetMiB} : {}),
       opts: {
         ...opts,
@@ -516,7 +562,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       },
       dropAfterCall: true,
     };
-    postWithWasm(w, msg, {tecnaiWasmModule});
+    postForWorker(w, msg, {csv, tecnaiWasmModule});
   }
 
   function startSolve({
@@ -527,6 +573,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     calcSettings,
     follow = null,
     tecnaiWasmModule = null,
+    precompiledIrJson = null,
     speculativeNoDrink = null,
     reservedGenId = null,
     reservedReuse = false,
@@ -616,9 +663,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
         if (genId !== solveGen || mainWorker !== w) return;
         if (d.id !== genId && d.genId !== genId) return;
         if (d.type === 'expanded') {
-          const cb = expandCb.get(d.at);
-          expandCb.delete(d.at);
-          cb?.(d);
+          resolveExpand(d.at, d);
           return;
         }
         if (d.type === 'result') {
@@ -652,6 +697,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
                 maxMs: rem,
                 budgetMiB: tBudget,
                 tecnaiWasmModule,
+                precompiledIrJson,
               }, tableMsg => {
                 waitingTable = false;
                 handlers.table?.(tableMsg);
@@ -693,17 +739,17 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
         id: genId,
         genId,
         role: 'main',
-        csv,
         calcSettings,
         setup,
         target,
         opts: outOpts,
         follow: reuse ? follow : null,
         reuse,
+        ...(precompiledIrJson ? {precompiledIrJson} : {}),
         ...(offloadTable ? {skipTable: true} : {}),
         ...(launchSpecNoDrink && pc ? {hasSideJob: true} : {}),
       };
-      postWithWasm(w, msg, {tecnaiWasmModule});
+      postForWorker(w, msg, {csv, tecnaiWasmModule});
       return genId;
     }
 
@@ -825,10 +871,36 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       return improved;
     }
 
-    function killAllStageWorkers() {
+    function killAllStageWorkers(preserveWorkers = null) {
       for (const [, entry] of stageWorkers) {
         allocatedMiB = Math.max(0, allocatedMiB - entry.budgetMiB);
-        killWorker(entry.worker);
+        const w = entry.worker;
+        if (preserveWorkers?.has(w)) {
+          activeWorkers.delete(w);
+          idleWorkers = idleWorkers.filter(x => x !== w);
+          pinnedWorkers.add(w);
+          pinnedBusyWorkers.add(w);
+          w.onmessage = e => {
+            const d = e.data;
+            if (genId !== solveGen) return;
+            if (d.genId !== undefined && d.genId !== genId) return;
+            if (d.type === 'stageResult') {
+              pinnedBusyWorkers.delete(w);
+              return;
+            }
+            if (d.type === 'expanded') {
+              if (d.tree) d.tree = remapTree(d.tree, w, genId);
+              resolveExpand(d.at, d);
+            }
+          };
+          w.onerror = e => {
+            pinnedBusyWorkers.delete(w);
+            killWorker(w, {expandError: '展開用のスレッドで問題が起きました：' + (e?.message || '異常終了')});
+            if (genId === solveGen) partial = expandTargets.size > 0;
+          };
+        } else {
+          killWorker(w);
+        }
       }
       stageWorkers.clear();
     }
@@ -850,7 +922,20 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
         finalOut = currentMerged(true);
       }
 
-      killAllStageWorkers();
+      const keepKeys = new Set();
+      if (finalOut?.tree?.cut && finalOut.tree.key !== undefined && expandTargets.has(finalOut.tree.key)) {
+        keepKeys.add(finalOut.tree.key);
+      }
+      if (finalOut?.alt?.tree?.cut && finalOut.alt.tree.key !== undefined && expandTargets.has(finalOut.alt.tree.key)) {
+        keepKeys.add(finalOut.alt.tree.key);
+      }
+      const keepWorkers = new Set();
+      for (const k of keepKeys) {
+        const tgt = expandTargets.get(k);
+        if (tgt?.worker) keepWorkers.add(tgt.worker);
+      }
+
+      killAllStageWorkers(keepWorkers);
 
       if (!finalOut) {
         const rem = leftMs();
@@ -861,7 +946,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
             const d = e.data;
             if (genId !== solveGen || mainWorker !== w) return;
             if (d.id !== genId && d.genId !== genId) return;
-            if (d.type === 'expanded') { const cb = expandCb.get(d.at); expandCb.delete(d.at); cb?.(d); return; }
+            if (d.type === 'expanded') { resolveExpand(d.at, d); return; }
             if (d.type === 'result') {
               resumable = Boolean(d.result?.resumable);
               followable = Boolean(d.result?.canFollow);
@@ -883,18 +968,17 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
             maxMs: rem,
             ...(anyTrapped && Array.isArray(opts.caps) ? {caps: opts.caps.slice(0, 1)} : {}),
           };
-          postWithWasm(w, {
+          postForWorker(w, {
             type: 'solve',
             id: genId,
             genId,
-            csv,
             calcSettings,
             setup,
             target,
             opts: fallbackOpts,
             follow: null,
             reuse: false,
-          }, {tecnaiWasmModule: null});
+          }, {csv, tecnaiWasmModule: null});
           return;
         }
         finalOut = {
@@ -912,32 +996,23 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
         };
       }
 
-      const keepKeys = new Set();
-      if (finalOut.tree?.cut && finalOut.tree.key !== undefined && expandTargets.has(finalOut.tree.key)) {
-        keepKeys.add(finalOut.tree.key);
-      }
-      if (finalOut.alt?.tree?.cut && finalOut.alt.tree.key !== undefined && expandTargets.has(finalOut.alt.tree.key)) {
-        keepKeys.add(finalOut.alt.tree.key);
-      }
       for (const k of [...expandTargets.keys()]) {
         if (!keepKeys.has(k)) expandTargets.delete(k);
-      }
-      const keepWorkers = new Set();
-      for (const k of keepKeys) {
-        const tgt = expandTargets.get(k);
-        if (tgt?.worker) keepWorkers.add(tgt.worker);
       }
       for (const pw of [...pinnedWorkers]) {
         if (!keepWorkers.has(pw)) {
           pinnedWorkers.delete(pw);
+          const wasBusy = pinnedBusyWorkers.delete(pw);
           if (pw !== mainWorker && !activeWorkers.has(pw)) {
-            releaseWorker(pw, {keepWarm: true});
+            if (wasBusy) killWorker(pw);
+            else releaseWorker(pw, {keepWarm: true});
           }
         }
       }
       for (const kw of keepWorkers) {
         pinnedWorkers.add(kw);
         activeWorkers.delete(kw);
+        idleWorkers = idleWorkers.filter(x => x !== kw);
       }
       partial = keepKeys.size > 0;
       handlers.result?.({type: 'result', id: genId, genId, result: finalOut});
@@ -971,6 +1046,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
         maxMs: rem,
         budgetMiB: tBudget,
         tecnaiWasmModule,
+        precompiledIrJson,
       }, tableMsg => handlers.table?.(tableMsg));
     }
 
@@ -1014,6 +1090,21 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
           allocatedMiB = Math.max(0, allocatedMiB - entry.budgetMiB);
           pendingStages--;
           if (d.trapped) anyTrapped = true;
+          if (d.fatal || /SCORE_DEPENDENCE/.test(String(d.reason || ''))) {
+            releaseWorker(w, {keepWarm: true});
+            finalized = true;
+            clearTimer();
+            killAllStageWorkers();
+            discardNoDrink(genId);
+            handlers.error?.({
+              type: 'error',
+              id: genId,
+              genId,
+              reason: 'SCORE_DEPENDENCE',
+              message: 'SCORE_DEPENDENCE：累積得点に依存する条件（if:score）を含む局面は、この計算経路では厳密に計算できません',
+            });
+            return;
+          }
           if (d.ok && d.exactWin) {
             if (d.result?.tree?.cut || d.result?.alt?.tree?.cut) pinnedWorkers.add(w);
             releaseWorker(w, {keepWarm: true});
@@ -1060,15 +1151,15 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
         id: genId,
         genId,
         stageId,
-        csv,
         calcSettings,
         setup,
         target,
         opts: stageOpts,
         stage,
+        ...(precompiledIrJson ? {precompiledIrJson} : {}),
         dropAfterCall: stage.kind === 'cap',
       };
-      postWithWasm(w, msg, {tecnaiWasmModule});
+      postForWorker(w, msg, {csv, tecnaiWasmModule});
     }
 
     handlers.progress?.({
@@ -1128,7 +1219,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       const d = e.data;
       if (genId !== solveGen || mainWorker !== w) return;
       if (d.id !== genId && d.genId !== genId) return;
-      if (d.type === 'expanded') { const cb = expandCb.get(d.at); expandCb.delete(d.at); cb?.(d); return; }
+      if (d.type === 'expanded') { resolveExpand(d.at, d); return; }
       if (d.type === 'result') {
         resumable = Boolean(d.result?.resumable);
         followable = Boolean(d.result?.canFollow);
@@ -1159,17 +1250,25 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     if (!w) return false;
     const genId = solveGen;
     const at = ++expandSeq;
-    expandCb.set(at, cb);
+    expandCb.set(at, {cb, worker: w});
     if (target) {
       w.onmessage = e => {
         const d = e.data;
         if (genId !== solveGen) return;
-        if (d.type === 'expanded') {
-          const fn = expandCb.get(d.at);
-          expandCb.delete(d.at);
-          if (d.tree) d.tree = remapTree(d.tree, w, genId);
-          fn?.(d);
+        if (d.genId !== undefined && d.genId !== genId) return;
+        if (d.type === 'stageResult') {
+          pinnedBusyWorkers.delete(w);
+          return;
         }
+        if (d.type === 'expanded') {
+          if (d.tree) d.tree = remapTree(d.tree, w, genId);
+          resolveExpand(d.at, d);
+        }
+      };
+      w.onerror = e => {
+        pinnedBusyWorkers.delete(w);
+        killWorker(w, {expandError: '展開用のスレッドで問題が起きました：' + (e?.message || '異常終了')});
+        if (genId === solveGen) partial = expandTargets.size > 0;
       };
     }
     w.postMessage({type: 'expand', id: genId, genId, at, key: localKey, path});

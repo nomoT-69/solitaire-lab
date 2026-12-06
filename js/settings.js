@@ -1,18 +1,59 @@
-import {D} from './data.js?v=1.26.0-beta.6';
-import {S, save, replaceAll, defaultSettings, exportData} from './store.js?v=1.26.0-beta.6';
-import {h, sel, num, toast} from './ui.js?v=1.26.0-beta.6';
-import {orderText, critText} from './result.js?v=1.26.0-beta.6';
-import {copyReport} from './report.js?v=1.26.0-beta.6';
+import {D} from './data.js?v=1.26.0';
+import {S, save, replaceAll, defaultSettings, exportData} from './store.js?v=1.26.0';
+import {h, sel, num, toast, modalAlert, modalConfirm} from './ui.js?v=1.26.0';
+import {orderText, critText} from './result.js?v=1.26.0';
+import {copyReport} from './report.js?v=1.26.0';
 
 const ORDERS = ['dpa', 'dap', 'pda', 'pad', 'adp', 'apd'];
+
+function validateImportData(text) {
+  if (!String(text ?? '').trim()) throw Error('ファイルが空です。');
+  let o;
+  try { o = JSON.parse(text); }
+  catch (err) { throw Error('JSON の構文が正しくありません：' + (err.message || err)); }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) {
+    throw Error('最上位は JSON オブジェクトである必要があります。');
+  }
+  if (o.schema === 'solitaire.logger_bridge.v1') {
+    throw Error('これはロガー変換ファイル（solitaire.logger_bridge.v1）です。「ヘルプ ▾ → 報告・ロガーから局面を戻す」から読み込んでください。');
+  }
+  if (o.format === 'solitaire-lab-answer') {
+    throw Error('これは PC で計算した答えのファイルです。「ヘルプ ▾ → PC で計算した答えのファイルを読み込む」から読み込んでください。');
+  }
+  if (!Array.isArray(o.decks)) {
+    throw Error('必須項目「decks」（デッキ配列）が見つかりません。別の形式の JSON ファイルの可能性があります。');
+  }
+  for (let i = 0; i < o.decks.length; i++) {
+    const dk = o.decks[i];
+    if (!dk || typeof dk !== 'object' || Array.isArray(dk) || typeof dk.id !== 'string' || typeof dk.name !== 'string' || !Array.isArray(dk.cards)) {
+      throw Error(`decks[${i}] の形式が不正です（id・name・cards 配列が必要です）。`);
+    }
+  }
+  if (o.settings != null && (typeof o.settings !== 'object' || Array.isArray(o.settings))) {
+    throw Error('項目「settings」はオブジェクトである必要があります。');
+  }
+  return o;
+}
 
 export function renderSettings(root, rerender) {
   const st = S.settings;
   const touch = () => { save(); rerender(); };
   const dl = () => { const b = new Blob([JSON.stringify(exportData(), null, 1)], {type: 'application/json'}); const a = document.createElement('a');
     a.href = URL.createObjectURL(b); a.download = `aegis-data-${new Date().toISOString().slice(0, 10)}.json`; a.click(); URL.revokeObjectURL(a.href); };
-  const ul = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => { try { const o = JSON.parse(t); if (!o.decks) throw 0;
-    delete o.format; delete o.version; delete o.exported; replaceAll(o); toast('読み込みました'); rerender(); } catch { alert('このファイルは読み込めません'); } }); };
+  const ul = async e => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      const o = validateImportData(await f.text());
+      delete o.format; delete o.version; delete o.exported;
+      replaceAll(o);
+      toast('読み込みました');
+      rerender();
+    } catch (err) {
+      await modalAlert('このファイルは読み込めません：\n' + (err.message || err), {title: '読み込みエラー'});
+    }
+  };
 
   const calcBox = h('section.panel', {},
     h('h2', '札の設定'),
@@ -30,7 +71,7 @@ export function renderSettings(root, rerender) {
       h('label.f', {}, h('input', {type: 'checkbox', checked: st.extras.ev, onchange: e => { st.extras.ev = e.target.checked; touch(); }}), '期待最終点（高いほど良い）'),
       h('label.f', {}, h('input', {type: 'checkbox', checked: st.extras.floor, onchange: e => { st.extras.floor = e.target.checked; touch(); }}), '最低最終点（高いほど良い）'),
       h('p.note', '比べる順の最後に加えます。差がないときの決め手になります。'),
-      h('button', {onclick: () => { if (confirm('答えの選び方と予算を既定に戻しますか？')) { const im = st.images; S.settings = {...defaultSettings(), images: im}; touch(); } }}, '既定に戻す'),
+      h('button', {onclick: async () => { if (await modalConfirm('答えの選び方と予算を既定に戻しますか？', {title: '設定を戻す', okLabel: '既定に戻す'})) { const im = st.images; S.settings = {...defaultSettings(), images: im}; touch(); } }}, '既定に戻す'),
       h('h2.mt', '計算の予算'),
       num('時間（秒）', st.budgetSec, v => { st.budgetSec = v ?? 60; touch(); }, {min: 1, hint: '超えたら止めて、それまでの最良を「暫定」で出す'}),
       num('状態数の上限', st.maxStates, v => { st.maxStates = v ?? 2e7; touch(); }, {min: 1000, step: 1000000, width: 10}),
@@ -54,6 +95,6 @@ export function renderSettings(root, rerender) {
       h('p.note', 'デッキ・局面・設定は、このブラウザの中だけに保存されます（どこにも送りません）。別の PC へ移すときや控えには、ファイルに書き出してください。'),
       h('div.row', {}, h('button', {onclick: dl}, 'ファイルに書き出す'),
         h('label.button', {}, 'ファイルから読み込む', h('input', {type: 'file', accept: '.json', hidden: true, onchange: ul}))),
-      h('button.danger', {onclick: () => { if (confirm('このブラウザの Solitaire Lab の保存データ（デッキ・局面・設定）をすべて消しますか？')) { replaceAll({decks: [], deckId: null, phase: null, history: [], settings: defaultSettings(), calcSettings: null, ui: {tab: 'settings'}}); rerender(); } }}, '保存データをすべて消す'))));
+      h('button.danger', {onclick: async () => { if (await modalConfirm('このブラウザの Solitaire Lab の保存データ（デッキ・局面・設定）をすべて消しますか？', {title: '保存データをすべて消す', okLabel: 'すべて消す', danger: true})) { replaceAll({decks: [], deckId: null, phase: null, history: [], settings: defaultSettings(), calcSettings: null, ui: {tab: 'settings'}}); rerender(); } }}, '保存データをすべて消す'))));
 }
 

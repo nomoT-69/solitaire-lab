@@ -1,6 +1,6 @@
-import {cardVariant,sharedAbilityItem,LATE_CARD_USED_EFFECTS} from './data.mjs?v=1.26.0-beta.6';
+import {cardVariant,sharedAbilityItem,LATE_CARD_USED_EFFECTS} from './data.mjs?v=1.26.0';
 const LATE_IDS=new Set(LATE_CARD_USED_EFFECTS.flatMap(x=>x.ids));
-import {CM,COST_FIELDS,staminaLoss,applyCostField} from './engine.mjs?v=1.26.0-beta.6';
+import {CM,COST_FIELDS,staminaLoss,applyCostField} from './engine.mjs?v=1.26.0';
 const gcd=(a,b)=>{while(b){const t=a%b;a=b;b=t;}return a;};
 function q(n,d){if(!Number.isSafeInteger(n)||!Number.isSafeInteger(d)||d<=0)throw Error('TALOS_RATIONAL_OVERFLOW');const g=gcd(n,d);return g===1?[n,d]:[n/g,d/g];}
 const qmul=(a,b)=>a[0]===1&&a[1]===1?b:b[0]===1&&b[1]===1?a:q(a[0]*b[0],a[1]*b[1]);
@@ -105,25 +105,25 @@ export function createEngine(data,setup,options={}){
 
   const reads=new Set();
   function scanReads(items){for(const x of items||[]){
-    if(x.kind==='action'){if(x.rhs)scanExpr(x.rhs);for(const a of x.args||[])scanExpr(a);if(x.target)scanExpr(x.target);}
+    if(x.kind==='action'){if(x.rhs)scanExpr(x.rhs);for(const a of x.args||[])scanExpr(a);if(x.target)scanExpr(x.target);
+      if(x.op==='call'){
+        if(x.name==='addCardToDeck'){const id=x.args[0]?.t==='num'?x.args[0].v:Number(x.args[0]?.name);const c=data.cards.get(id);if(c)scanCard(c);}
+        else if(x.name==='addRandomUpgradedSSRCardToHand')for(const id of aojiruPool()){const c=data.cards.get(id);if(c)scanCard(c);}}}
     else if(x.kind==='effect'){if(x.phase&&later(x.phase))continue;if(x.phase==='staminaDecreased')reads.add('nc');if(x.cond)scanExpr(x.cond);if(x.filter)scanExpr(x.filter);if(x.target)scanExpr(x.target);scanReads(x.body);}
     else if(x.kind==='cond')scanExpr(x.cond);}}
-  function scanExpr(e){if(!e)return;if(e.t==='id'){if(READ_FIELD[e.name])reads.add(READ_FIELD[e.name]);}
+  function scanExpr(e){if(!e)return;if(e.t==='id'){if(e.name==='score')readsScore=true;if(READ_FIELD[e.name])reads.add(READ_FIELD[e.name]);}
     else if(e.t==='call'){for(const a of e.args)scanExpr(a);if(e.target)scanExpr(e.target);}else if(e.t==='un')scanExpr(e.a);else if(e.t==='bin'){scanExpr(e.a);scanExpr(e.b);}}
   const scannedCards=new Set();
-  function scanCard(card){if(scannedCards.has(card))return;scannedCards.add(card);
-    for(const e of card.usable)scanExpr(e);scanReads(card.actions);scanReads(card.effects);
-    (function f(items){for(const x of items||[]){if(x.kind==='action'&&x.op==='call'&&x.name==='addCardToDeck'){const id=x.args[0]?.t==='num'?x.args[0].v:Number(x.args[0]?.name);const c=data.cards.get(id);if(c)scanCard(c);}
-      else if(x.kind==='effect')f(x.body);}})(card.actions);
-    (function f(items){for(const x of items||[]){if(x.kind==='action'&&x.op==='call'&&x.name==='addRandomUpgradedSSRCardToHand')for(const id of aojiruPool())scanCard(data.cards.get(id));else if(x.kind==='effect')f(x.body);}})(card.actions);}
-  let readsFrozen=false,heatMono=false,cfpProvisional=false,cfpRead=false;
+  function scanCard(card){if(!card||scannedCards.has(card))return;scannedCards.add(card);
+    for(const e of card.usable)scanExpr(e);scanReads(card.actions);scanReads(card.effects);}
+  let readsFrozen=false,heatMono=false,cfpProvisional=false,cfpRead=false,readsScore=false;
   const keep=f=>f==='pT'||f==='sT'?reads.has(f)||reads.has('pTsT'):reads.has(f);
 
   const types=[],typeIdx=new Map();
   function typeOf(cardId,g={}){const card=data.cards.get(cardId);if(!card)throw Error('未登録の札: '+cardId);
     const gs=g.score||0,gt=g.scoreTimes||0,tc=directStaminaCost(card)?g.typedCost||0:0;const k=cardId+'|'+gs+'|'+gt+(tc?'|'+tc:'');
     let i=typeIdx.get(k);if(i===undefined){validateItems(card.actions,card.name);validateItems(card.effects,card.name);
-      if(readsFrozen&&!scannedCards.has(card)){const before=reads.size;scanCard(card);if(reads.size!==before)throw Error('局面の読み込み時に調べていない札が現れました: '+card.name);}
+      if(readsFrozen&&!scannedCards.has(card)){const before=reads.size,beforeScore=readsScore;scanCard(card);if(readsScore&&!beforeScore)throw Error('SCORE_DEPENDENCE');if(reads.size!==before)throw Error('局面の読み込み時に調べていない札が現れました: '+card.name);}
       i=types.length;types.push({card,g:{score:gs,scoreTimes:gt,...(tc?{typedCost:tc}:{})},grown:new Map(),sel:undefined,usable:card.usable.map(compileExpr)});typeIdx.set(k,i);}return i;}
   const grownType=(ty,d)=>{const t=types[ty];const k=d.score+'|'+d.scoreTimes+'|'+(d.typedCost||0);let r=t.grown.get(k);if(r===undefined){r=typeOf(t.card.key??t.card.id,{score:t.g.score+(d.score||0),scoreTimes:t.g.scoreTimes+(d.scoreTimes||0),typedCost:(t.g.typedCost||0)+(d.typedCost||0)});t.grown.set(k,r);}return r;};
 
@@ -364,9 +364,7 @@ export function createEngine(data,setup,options={}){
       if(x.limits&&li!==x.limits.length)throw Error('残り回数の数が違います（'+card.name+'）：'+li+'個');}
     T0=types.length;cardEffs.sort(cmpRec);
     for(const ty of types.keys())scanCard(types[ty].card);
-    for(const d of drinks){const dr=data.drinks.get(d);scanReads(dr.actions);(function f(items){for(const x of items||[]){if(x.kind==='action'&&x.op==='call'){
-      if(x.name==='addCardToDeck'){const id=x.args[0]?.t==='num'?x.args[0].v:Number(x.args[0]?.name);const c=data.cards.get(id);if(c)scanCard(c);}
-      if(x.name==='addRandomUpgradedSSRCardToHand')for(const id of aojiruPool())scanCard(data.cards.get(id));}else if(x.kind==='effect')f(x.body);}})(dr.actions);}
+    for(const d of drinks)scanReads(data.drinks.get(d).actions);
     for(const r of [...effs,...cardEffs])scanReads([defs[r.d].node]);
     if(options.keepAllFields)for(const f of Object.values(READ_FIELD))reads.add(f);
     {const RE=/"t":"id","name":"(fullPowerCharge|cumulativeFullPowerCharge)"|"name":"decreaseFullPowerCharge"|"phase":"fullPowerChargeIncreased"/;
@@ -1073,7 +1071,7 @@ export function createEngine(data,setup,options={}){
       if(rank==='none')return [...LEFT_CANDS.entries()].map(([k,x])=>({key:k,s:x.s,acc:x.acc,opt:0,est:x.acc}));
       return [...LEFT_CANDS.entries()].map(([k,x])=>{const lv=Math.floor((rank==='lb'?(LB_LEFT=budget,loopValueLB(x.s)):loopOptimistic(x.s))+1e-9);return {key:k,s:x.s,acc:x.acc,opt:lv,est:x.acc+lv};});},
     setLoopExact:(k,v)=>LOOP_OVR.set(k,v),loopOverrides:()=>[...LOOP_OVR.entries()],clearLoopExact:()=>LOOP_OVR.clear(),drinkDef:id=>data.drinks.get(id),key:s=>s.key,types,cfg,defs,withScore,deckOrders,beliefs,canon,fromCanon,canonAct,trimCaches,
-    heatMonotone:()=>heatMono,domKey,domVal:s=>s.heat,
+    heatMonotone:()=>heatMono,readsScore:()=>readsScore,domKey,domVal:s=>s.heat,
     effsOf:s=>effTab[s.effs],ceOf:s=>effTab[s.ce],extraOf:s=>[s.strB,s.cardsUsed,s.turnUsed],isDead:deadRec,stats:()=>({beliefs:beliefs.length,effLists:effTab.length,types:types.length,keyFields:Object.keys(K).filter(f=>K[f])}),
     describe:s=>({hand:ms(s.hand),discard:ms(s.disc),removed:ms(s.rem),held:[...s.held].map(c=>name(c.charCodeAt(0)-BASE)),
       deck:beliefs[s.deck].cands.map(c=>({p:c.w[0]+'/'+c.w[1],bag:ms(c.bag),segs:c.segs.map(([n,f])=>({stars:n,fixed:ms(f)}))})),
@@ -1088,4 +1086,4 @@ export function createEngine(data,setup,options={}){
 function distinctPerms(a){const out=[];const cnt=new Map();for(const x of a)cnt.set(x,(cnt.get(x)||0)+1);const keys=[...cnt.keys()].sort((x,y)=>x-y);const cur=[];
   (function f(){if(cur.length===a.length){out.push(cur.slice());return;}for(const k of keys){const n=cnt.get(k);if(!n)continue;cnt.set(k,n-1);cur.push(k);f();cur.pop();cnt.set(k,n);}})();return out;}
 
-export {loadDataFromDir} from './engine.mjs?v=1.26.0-beta.6';
+export {loadDataFromDir} from './engine.mjs?v=1.26.0';

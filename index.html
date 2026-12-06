@@ -21,13 +21,11 @@
 <meta name="twitter:description" content="手札・山札・ドリンクから目標スコアの達成率が最も高い手順をブラウザ内で計算し、引いた札に合わせて1手ずつ案内します。非公式ファンツール。">
 <meta name="twitter:image" content="https://nomot-69.github.io/solitaire-lab/og.png">
 <script>try{const t=localStorage.getItem('aegis.theme');if(t==='dark'||t==='light'){document.documentElement.dataset.theme=t;const m=document.querySelector('meta[name="color-scheme"]');if(m)m.content=t;}}catch{}</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<link rel="preload" href="engine/tecnai-rs/tecnai.wasm?v=1.26.0" as="fetch" crossorigin>
+<link rel="stylesheet" href="style.css?v=1.26.0">
 </head>
 <body>
 <div id="app"><p style="padding:2em">読み込み中…</p></div>
-<script type="module" src="js/app.js?v=1.26.0-beta.6"></script>
+<script type="module" src="js/app.js?v=1.26.0"></script>
 </body>
 </html>

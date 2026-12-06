@@ -1,8 +1,8 @@
-import {D, search, calcDefaults, checkCalcSettings, unsupported, syncCustomCards, CSV_FILES, loadUserCsv, saveUserCsv} from './data.js?v=1.26.0-beta.6';
-import {S, save} from './store.js?v=1.26.0-beta.6';
-import {h, toast} from './ui.js?v=1.26.0-beta.6';
-import {loadData} from '../engine/talos/data.mjs?v=1.26.0-beta.6';
-import {startInspect, cancelInspect} from './solver.js?v=1.26.0-beta.6';
+import {D, search, calcDefaults, checkCalcSettings, unsupported, syncCustomCards, CSV_FILES, loadUserCsv, saveUserCsv} from './data.js?v=1.26.0';
+import {S, save} from './store.js?v=1.26.0';
+import {h, toast, modalAlert, modalConfirm, modalPrompt} from './ui.js?v=1.26.0';
+import {loadData} from '../engine/talos/data.mjs?v=1.26.0';
+import {startInspect, cancelInspect} from './solver.js?v=1.26.0';
 
 const SNIPPETS = [['行動＋1', 'cardUsesRemaining+=1'], ['1枚ドロー', 'drawCard'], ['スコア＋N', 'score+={N}'], ['熱意＋N', 'enthusiasm+={N}'],
   ['強気にする', 'setStance(strength)'], ['温存にする', 'setStance(preservation)'], ['のんびりにする', 'setStance(leisure)']];
@@ -30,8 +30,18 @@ export function renderCardSettings(root, rerender) {
   const effectInput = (obj, key, {placeholder = '', onblur} = {}) => {
     const ta = h('textarea.dsl', {rows: 2, spellcheck: false, placeholder, value: obj[key] || '',
       oninput: e => { obj[key] = e.target.value; commit(false); }, onchange: () => onblur?.()});
-    return h('div.effin', {}, ta, h('div.snips', {}, SNIPPETS.map(([label, code]) => h('button.mini', {onclick: () => {
-      let c = code; if (c.includes('{N}')) { const n = prompt(label.replace('N', '') + 'の数', '1'); if (!n || !/^\d+$/.test(n)) return; c = c.replace('{N}', n); }
+    return h('div.effin', {}, ta, h('div.snips', {}, SNIPPETS.map(([label, code]) => h('button.mini', {onclick: async () => {
+      let c = code;
+      if (c.includes('{N}')) {
+        const n = await modalPrompt(label.replace('N', '') + 'の数', '1', {
+          title: '数値を入力',
+          inputType: 'number',
+          okLabel: '追加',
+          validate: v => (/^\d+$/.test(v.trim()) ? null : '0 以上の整数を入力してください'),
+        });
+        if (!n || !/^\d+$/.test(n.trim())) return;
+        c = c.replace('{N}', n.trim());
+      }
       obj[key] = obj[key] && obj[key].trim() ? obj[key].replace(/;?\s*$/, '; ') + c : c; ta.value = obj[key]; commit(false); onblur?.();
     }}, label))));
   };
@@ -52,7 +62,7 @@ export function renderCardSettings(root, rerender) {
     h('h2', 'アビリティの効果（HIF など）'),
     h('p.note', '札を選び、使ったときに足される効果を入れます。同じ効果の札は1つの組にまとめます（効果の文字列が同じなら自動でまとめます）。札は通常版を選びます（＋版にも同じ効果が付きます）。'),
     Object.entries(CS.abilities).map(([name, groups]) => h('div.ability', {},
-      h('h3', {}, name, name !== 'HIF' && h('button.mini.danger', {onclick: () => { if (confirm(`アビリティ「${name}」を消しますか？`)) { delete CS.abilities[name]; commit(true); } }}, '消す')),
+      h('h3', {}, name, name !== 'HIF' && h('button.mini.danger', {onclick: async () => { if (await modalConfirm(`アビリティ「${name}」を消しますか？`, {title: 'アビリティを消す', okLabel: '消す', danger: true})) { delete CS.abilities[name]; commit(true); } }}, '消す')),
       groups.map((g, gi) => h('div.group', {},
         h('div.row', {}, h('b', `組 ${gi + 1}`), h('button.mini.danger', {onclick: () => { groups.splice(gi, 1); commit(true); }}, 'この組を消す')),
         h('div.chips', g.cards.map(id => cardChip(id, () => { g.cards = g.cards.filter(x => x !== id); commit(true); }))),
@@ -64,7 +74,14 @@ export function renderCardSettings(root, rerender) {
         g.shared != null && h('div.fl2', '名前ごとに共有する効果（{id}＝通常版の番号。同じ名前の札で回数を共有する。例：HIF 再動）'),
         g.shared != null && effectInput(g, 'shared', {placeholder: 'at:cardUsed[{id} & ability(HIF)] { cardUsesRemaining+=1; limit:2 }'}))),
       h('button', {onclick: () => { groups.push({cards: [], actions: ''}); commit(true); }}, '＋ 組を足す'))),
-    h('button', {onclick: () => { const n = prompt('アビリティの名前（例：HIF2）'); if (!n) return; if (CS.abilities[n]) return alert('同じ名前があります'); CS.abilities[n] = []; commit(true); }}, '＋ アビリティを足す'));
+    h('button', {onclick: async () => {
+      const raw = await modalPrompt('アビリティの名前（例：HIF2）', '', {title: 'アビリティを追加', okLabel: '追加'});
+      const n = raw?.trim();
+      if (!n) return;
+      if (CS.abilities[n]) { await modalAlert('同じ名前があります', {title: '追加できません'}); return; }
+      CS.abilities[n] = [];
+      commit(true);
+    }}, '＋ アビリティを足す'));
 
   const customBox = h('section.panel', {},
     h('h2', '自作の札'),
@@ -75,7 +92,7 @@ export function renderCardSettings(root, rerender) {
         h('label.f', {}, h('span.fl', '種別'), h('select', {onchange: e => { c.type = e.target.value; commit(true); }}, TYPES.map(([v, t]) => h('option', {value: v, selected: (c.type || 'mental') === v}, t)))),
         h('label.f', {}, h('input', {type: 'checkbox', checked: !!c.once, onchange: e => { c.once = e.target.checked; commit(true); }}), 'レッスン中1回'),
         h('span.note', `番号 ${c.id}`),
-        h('button.mini.danger', {onclick: () => { if (confirm(`「${c.name}」を消しますか？（デッキに入っていれば、その札は使えなくなります）`)) { CS.customCards.splice(i, 1); commit(true); } }}, '消す')),
+        h('button.mini.danger', {onclick: async () => { if (await modalConfirm(`「${c.name}」を消しますか？（デッキに入っていれば、その札は使えなくなります）`, {title: '自作の札を消す', okLabel: '消す', danger: true})) { CS.customCards.splice(i, 1); commit(true); } }}, '消す')),
       h('div.fl2', '効果'), effectInput(c, 'actions', {placeholder: '例：setStance(strength); score+=10'}),
       h('label.f', {}, h('span.fl', '使用条件（任意）'), h('input.wide', {value: c.usable || '', placeholder: '例：if:isStrength', oninput: e => { c.usable = e.target.value; commit(false); }})))),
     h('button', {onclick: () => { const id = Math.min(0, ...CS.customCards.map(c => c.id)) - 1; CS.customCards.push({id, name: '自作の札' + -id, type: 'mental', once: false, actions: '', usable: ''}); commit(true); }}, '＋ 自作の札を足す'));
@@ -130,7 +147,7 @@ export function renderCardSettings(root, rerender) {
     h('p.note', 'gakumas-tools の packages/gakumas-data/csv/ の CSV（skill_cards.csv・p_drinks.csv・p_items.csv・customizations.csv・p_idols.csv）を選ぶと、このブラウザの中だけで差し替えます。読み込んだら、対応していない効果を持つ札を一覧で知らせます。'),
     h('div.row', {},
       h('label.button', {}, 'CSV を選ぶ（複数可）', h('input', {type: 'file', accept: '.csv', multiple: true, hidden: true, onchange: e => readCsv([...e.target.files])})),
-      D.csvSource.kind === 'user' && h('button', {onclick: () => { if (confirm('同梱のデータに戻しますか？（ページを読み込み直します）')) { saveUserCsv(null); location.reload(); } }}, '同梱のデータに戻す')),
+      D.csvSource.kind === 'user' && h('button', {onclick: async () => { if (await modalConfirm('同梱のデータに戻しますか？（ページを読み込み直します）', {title: 'データのリセット', okLabel: '戻す'})) { saveUserCsv(null); location.reload(); } }}, '同梱のデータに戻す')),
     h('h3', '対応していない効果を持つもの（計算に使えません）'),
     h('table.tbl.narrow', {}, h('tbody',
       h('tr', h('th', '札'), h('td.n', `${un.counts.unsupportedCards} / ${un.counts.cards}`)),
@@ -144,12 +161,13 @@ export function renderCardSettings(root, rerender) {
   async function readCsv(files) {
     const byName = Object.fromEntries(Object.entries(CSV_FILES).map(([k, v]) => [v, k]));
     const got = {};
-    for (const f of files) { const k = byName[f.name]; if (!k) { alert(`知らないファイル名です：${f.name}（${Object.values(CSV_FILES).join('・')} のどれか）`); return; } got[k] = await f.text(); }
+    for (const f of files) { const k = byName[f.name]; if (!k) { await modalAlert(`知らないファイル名です：${f.name}（${Object.values(CSV_FILES).join('・')} のどれか）`, {title: 'CSV 読み込みエラー'}); return; } got[k] = await f.text(); }
     const prev = loadUserCsv()?.files || {};
     const merged = {...prev, ...got};
-    try { loadData({...D.csv, ...merged}); } catch (e) { alert('この CSV は読み込めません：' + (e.message || e)); return; }
+    try { loadData({...D.csv, ...merged}); } catch (e) { await modalAlert('この CSV は読み込めません：' + (e.message || e), {title: 'CSV 読み込みエラー'}); return; }
     saveUserCsv({loaded: new Date().toISOString().slice(0, 10), files: merged});
-    alert('読み込みました。ページを読み込み直します。'); location.reload();
+    await modalAlert('読み込みました。ページを読み込み直します。', {title: 'CSV を更新しました'});
+    location.reload();
   }
 
   const ioBox = h('section.panel', {},
@@ -157,10 +175,21 @@ export function renderCardSettings(root, rerender) {
     h('p.note', S.calcSettings ? 'あなたが変えた設定を使っています（このブラウザに保存）。' : '既定の設定を使っています。'),
     h('div.row', {},
       h('button', {onclick: () => { const b = new Blob([JSON.stringify(CS, null, 1)], {type: 'application/json'}); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'aegis-card-settings.json'; a.click(); URL.revokeObjectURL(a.href); }}, 'ファイルに書き出す'),
-      h('label.button', {}, 'ファイルから読み込む', h('input', {type: 'file', accept: '.json', hidden: true, onchange: e => e.target.files[0]?.text().then(t => { try { const o = JSON.parse(t); if (typeof o !== 'object' || Array.isArray(o)) throw 0; CS = o; S.calcSettings = o; syncCustomCards(o); save(); rerender(); toast('読み込みました'); } catch { alert('このファイルは読み込めません'); } })})),
-      h('button.danger', {onclick: () => { if (confirm('札の設定を既定に戻しますか？（自作の札・上書きは消えます）')) { S.calcSettings = null; syncCustomCards(null); save(); rerender(); } }}, '既定に戻す')),
+      h('label.button', {}, 'ファイルから読み込む', h('input', {type: 'file', accept: '.json', hidden: true, onchange: async e => {
+        const f = e.target.files?.[0];
+        e.target.value = '';
+        if (!f) return;
+        try {
+          const o = JSON.parse(await f.text());
+          if (!o || typeof o !== 'object' || Array.isArray(o)) throw Error('最上位は JSON オブジェクトである必要があります');
+          CS = o; S.calcSettings = o; syncCustomCards(o); save(); rerender(); toast('読み込みました');
+        } catch (err) {
+          await modalAlert('このファイルは読み込めません：' + (err.message || err), {title: '読み込みエラー'});
+        }
+      }})),
+      h('button.danger', {onclick: async () => { if (await modalConfirm('札の設定を既定に戻しますか？（自作の札・上書きは消えます）', {title: '札の設定を戻す', okLabel: '既定に戻す', danger: true})) { S.calcSettings = null; syncCustomCards(null); save(); rerender(); } }}, '既定に戻す')),
     h('details', {}, h('summary', '中身（JSON）を直接見る・直す'),
-      h('textarea.json', {rows: 14, spellcheck: false, value: JSON.stringify(CS, null, 1), onchange: e => { try { CS = JSON.parse(e.target.value); commit(true); } catch (err) { alert('JSON の書き方の誤り：' + err.message); } }})));
+      h('textarea.json', {rows: 14, spellcheck: false, value: JSON.stringify(CS, null, 1), onchange: async e => { try { CS = JSON.parse(e.target.value); commit(true); } catch (err) { await modalAlert('JSON の書き方の誤り：' + err.message, {title: 'JSON エラー'}); } }})));
 
   root.append(h('div.cs', {},
     h('section.panel.csprob', {}, h('h2', '設定の確かめ'), probBox),

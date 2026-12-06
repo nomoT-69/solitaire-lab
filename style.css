@@ -1253,19 +1253,79 @@ pre.license { font-size: 12px; background: var(--panel-2); border: 1px solid var
   pointer-events: none;
   white-space: pre-wrap;
 }
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(0, 0, 0, .48);
+}
+dialog.modal-dlg[open],
+dialog.restore[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+dialog.modal-dlg,
 dialog.restore {
   border: 1px solid var(--line2);
   border-radius: var(--radius);
   padding: 16px 18px;
-  inline-size: min(720px, 92vw);
+  inline-size: min(460px, 92vw);
+  max-block-size: min(86dvh, 720px);
+  overflow: auto;
   background: var(--panel);
   color: var(--ink);
   box-shadow: var(--shadow-pop);
 }
-dialog.restore::backdrop { background: rgba(0, 0, 0, .48); }
-dialog.restore h3 { margin: 0 0 6px; }
-.restoreta { inline-size: 100%; font: 12px/1.4 ui-monospace, monospace; margin: 6px 0; background: var(--panel-2); color: var(--ink); border: 1px solid var(--line2); border-radius: 7px; padding: 6px; }
-dialog.restore .row { gap: 8px; justify-content: flex-end; }
+dialog.restore { inline-size: min(720px, 92vw); }
+dialog.modal-dlg h1,
+dialog.restore h1,
+dialog.restore h3 {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  margin: 0;
+}
+dialog.modal-dlg .dlg-msg,
+dialog.restore .dlg-msg {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+dialog.modal-dlg .dlg-field,
+dialog.restore .dlg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+dialog.modal-dlg .dlg-field input,
+dialog.restore .dlg-field input {
+  inline-size: 100%;
+}
+dialog.modal-dlg .dlg-actions,
+dialog.restore .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin: 2px 0 0;
+}
+dialog.restore .row.start { justify-content: flex-start; }
+.dlg-status {
+  min-block-size: 1.4em;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ok);
+  margin: 0;
+}
+.dlg-status.err { color: var(--err); }
+.dlg-sep {
+  border: 0;
+  border-block-start: 1px solid var(--line);
+  margin: 2px 0;
+}
+.restoreta { inline-size: 100%; font: 12px/1.4 ui-monospace, monospace; margin: 2px 0; background: var(--panel-2); color: var(--ink); border: 1px solid var(--line2); border-radius: 7px; padding: 6px; }
 .toast {
   position: fixed;
   inset-block-end: max(20px, env(safe-area-inset-bottom, 0px));

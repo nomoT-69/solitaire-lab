@@ -1,5 +1,5 @@
-import {ZERO,ONE,R,add as addR,mul as mulR,cmp as cmpR,str,toNum} from '../src/rational.mjs?v=1.26.0-beta.6';
-import {heatCapScore} from './estimate.mjs?v=1.26.0-beta.6';
+import {ZERO,ONE,R,add as addR,mul as mulR,cmp as cmpR,str,toNum} from '../src/rational.mjs?v=1.26.0';
+import {heatCapScore} from './estimate.mjs?v=1.26.0';
 const add=(x,y)=>{if(x.n===0n)return y;if(y.n===0n)return x;if(x.d===y.d&&x.d===1n)return {n:x.n+y.n,d:1n};return addR(x,y);};
 const mul=(x,y)=>{if(x.n===0n||y.n===0n)return ZERO;if(x.n===x.d)return y;if(y.n===y.d)return x;if(x.d===1n&&y.d===1n)return {n:x.n*y.n,d:1n};return mulR(x,y);};
 const cmp=(x,y)=>{if(x===y)return 0;if(x.d===y.d)return x.n<y.n?-1:x.n>y.n?1:0;return cmpR(x,y);};
@@ -25,6 +25,7 @@ export function solveJavelin(model,opts={}){
   const GOAL=mk(ONE,ZERO,ZERO,ZERO,ZERO),STOP=mk(ZERO,ZERO,ZERO,ZERO,ZERO);
   const RG=new Map();const rg=g=>{let r=RG.get(g);if(!r){r=R(g);RG.set(g,r);}return r;};
   const E=model.engine&&model.engine.transition?model.engine:null;
+  if(E?.readsScore?.())throw Error('SCORE_DEPENDENCE');
   const probs=new Map();const rat=p=>{const k=p[0]+'/'+p[1];let r=probs.get(k);if(!r){r=R(p[0],p[1]);probs.set(k,r);}return r;};
   const W=E?(s,x)=>E.withScore(s,x):(s,x)=>model.withScore(s,x);
   const keyOf=E?s=>s.key:s=>model.solKey(s);

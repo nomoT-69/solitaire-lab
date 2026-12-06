@@ -1,7 +1,7 @@
 
-import {cardVariant, sharedAbilityItem, LATE_CARD_USED_EFFECTS} from '../talos/data.mjs?v=1.26.0-beta.6';
-import {CM} from '../talos/engine.mjs?v=1.26.0-beta.6';
-import {checkSetupNumbers, STANCES, CFP_PROVISIONAL} from '../talos/tecnai.mjs?v=1.26.0-beta.6';
+import {cardVariant, sharedAbilityItem, LATE_CARD_USED_EFFECTS} from '../talos/data.mjs?v=1.26.0';
+import {CM} from '../talos/engine.mjs?v=1.26.0';
+import {checkSetupNumbers, STANCES, CFP_PROVISIONAL} from '../talos/tecnai.mjs?v=1.26.0';
 
 export const IR_SCHEMA_VERSION = 1;
 export const CSV_FILES = ['skill_cards.csv', 'p_drinks.csv', 'p_items.csv', 'customizations.csv'];
@@ -715,6 +715,19 @@ export function exportSetupIr(data, setup, opts = {}) {
         if (x.rhs) scanExpr(x.rhs);
         for (const a of x.args || []) scanExpr(a);
         if (x.target) scanExpr(x.target);
+        if (x.op === 'call') {
+          if (x.name === 'addCardToDeck') {
+            const id = x.args[0]?.t === 'num' ? x.args[0].v : Number(x.args[0]?.name);
+            const c = data.cards.get(id);
+            if (c) scanCard(c);
+          } else if (x.name === 'addRandomUpgradedSSRCardToHand') {
+            usesAojiru = true;
+            for (const id of aojiruPool()) {
+              const c = data.cards.get(id);
+              if (c) scanCard(c);
+            }
+          }
+        }
       } else if (x.kind === 'effect') {
         if (x.phase && laterPhase(x.phase)) continue;
         if (x.phase === 'staminaDecreased') reads.add('nc');
@@ -729,77 +742,21 @@ export function exportSetupIr(data, setup, opts = {}) {
   }
 
   function scanCard(card) {
-    if (scannedCards.has(card)) return;
+    if (!card || scannedCards.has(card)) return;
     scannedCards.add(card);
     ensureCard(card.key ?? card.id);
     for (const e of card.usable || []) scanExpr(e);
     scanReads(card.actions);
     scanReads(card.effects);
-    (function f(items) {
-      for (const x of items || []) {
-        if (x.kind === 'action' && x.op === 'call' && x.name === 'addCardToDeck') {
-          const id = x.args[0]?.t === 'num' ? x.args[0].v : Number(x.args[0]?.name);
-          const c = data.cards.get(id);
-          if (c) scanCard(c);
-        } else if (x.kind === 'effect') {
-          f(x.body);
-        }
-      }
-    })(card.actions);
-    (function f(items) {
-      for (const x of items || []) {
-        if (x.kind === 'action' && x.op === 'call' && x.name === 'addRandomUpgradedSSRCardToHand') {
-          usesAojiru = true;
-          for (const id of aojiruPool()) scanCard(data.cards.get(id));
-        } else if (x.kind === 'effect') {
-          f(x.body);
-        }
-      }
-    })(card.actions);
   }
 
   for (const t of types) scanCard(t.card);
   for (const d of drinkIds) {
     const dr = data.drinks.get(d);
     scanReads(dr.actions);
-    (function f(items) {
-      for (const x of items || []) {
-        if (x.kind === 'action' && x.op === 'call') {
-          if (x.name === 'addCardToDeck') {
-            const id = x.args[0]?.t === 'num' ? x.args[0].v : Number(x.args[0]?.name);
-            const c = data.cards.get(id);
-            if (c) scanCard(c);
-          }
-          if (x.name === 'addRandomUpgradedSSRCardToHand') {
-            usesAojiru = true;
-            for (const id of aojiruPool()) scanCard(data.cards.get(id));
-          }
-        } else if (x.kind === 'effect') {
-          f(x.body);
-        }
-      }
-    })(dr.actions);
   }
   for (const r of [...effs, ...cardEffs]) {
-    const rawNode = defs[r.d].raw;
-    scanReads([rawNode]);
-    (function f(items) {
-      for (const x of items || []) {
-        if (x.kind === 'action' && x.op === 'call') {
-          if (x.name === 'addCardToDeck') {
-            const id = x.args[0]?.t === 'num' ? x.args[0].v : Number(x.args[0]?.name);
-            const c = data.cards.get(id);
-            if (c) scanCard(c);
-          }
-          if (x.name === 'addRandomUpgradedSSRCardToHand') {
-            usesAojiru = true;
-            for (const id of aojiruPool()) scanCard(data.cards.get(id));
-          }
-        } else if (x.kind === 'effect' && !(x.phase && laterPhase(x.phase))) {
-          f(x.body);
-        }
-      }
-    })(rawNode.body || []);
+    scanReads([defs[r.d].raw]);
   }
 
   if (opts.keepAllFields) {
