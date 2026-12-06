@@ -464,7 +464,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     return Boolean(noDrinkState && noDrinkState.status === 'pending');
   }
 
-  function cancelSolve({keepNoDrink = false} = {}) {
+  function cancelSolve({keepNoDrink = false, keepIdle = false} = {}) {
     ++solveGen;
     clearTimer();
     if (!keepNoDrink) discardNoDrink();
@@ -472,26 +472,27 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       if (keepNoDrink && noDrinkState?.worker === w) continue;
       killWorker(w);
     }
+    if (!keepIdle) {
+      for (const w of [...idleWorkers]) {
+        killWorker(w);
+      }
+    }
     if (mainWorker) {
       killWorker(mainWorker);
       mainWorker = null;
     }
-    prewarmedMain = null;
     resumable = false;
     followable = false;
     partial = false;
     clearExpandState();
   }
 
-  let prewarmedMain = null;
-
-  function reserveGeneration({reuseFollow = false, prewarmMain = false} = {}) {
+  function reserveGeneration({reuseFollow = false, prewarm = false, prewarmMain = false} = {}) {
     const canReuse = Boolean(reuseFollow && mainWorker && followable);
     if (!canReuse) {
-      cancelSolve();
-      if (prewarmMain) {
-        prewarmedMain = acquireWorker('main');
-        mainWorker = prewarmedMain;
+      cancelSolve({keepIdle: true});
+      if ((prewarm || prewarmMain) && !isPcMode() && idleWorkers.length === 0) {
+        idleWorkers.push(createWorker('main'));
       }
     } else {
       ++solveGen;
@@ -564,8 +565,6 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       genId = r.genId;
       reuse = r.reuse;
     }
-    const preMain = prewarmedMain;
-    prewarmedMain = null;
 
     const tStart = Date.now();
     const maxMs = Number.isFinite(opts?.maxMs) ? Math.max(1, Math.floor(opts.maxMs)) : 60_000;
@@ -630,7 +629,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
         });
       }
 
-      if (!reuse) mainWorker = preMain || acquireWorker('main');
+      if (!reuse) mainWorker = acquireWorker('main');
       const w = mainWorker;
       let waitingTable = false;
       w.onmessage = e => {
@@ -728,11 +727,6 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       };
       postForWorker(w, msg, {csv, tecnaiWasmModule});
       return genId;
-    }
-
-    if (preMain) {
-      if (mainWorker === preMain) mainWorker = null;
-      releaseWorker(preMain, {keepWarm: true});
     }
 
     resumable = false;

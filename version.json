@@ -3,8 +3,8 @@
  "gui": "1.26.0",
  "engine": {
   "name": "Aegis（Tecnai＋Javelin＋Tomahawk）",
-  "commit": "28ce381",
-  "date": "2026-12-05"
+  "commit": "0b0f0ee",
+  "date": "2026-12-06"
  },
  "data": {
   "name": "gakumas-tools",
@@ -17,6 +17,6 @@
   "commit": "89d0840",
   "fetched": "2026-12-03"
  },
- "built": "2026-12-05",
+ "built": "2026-12-06",
  "variant": "画像あり"
 }

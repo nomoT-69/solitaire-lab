@@ -14,7 +14,6 @@ function getTecnaiWasmModule(maxMs) {
   const waitCap = Number.isFinite(maxMs) ? Math.floor(maxMs / 4) : undefined;
   return tecnaiWasmLoader.get(waitCap);
 }
-
 let irDataCache = {key: null, data: null};
 function compileSetupIrJson(csv, calcSettings, setup) {
   if (!csv || !setup) return null;
@@ -82,7 +81,7 @@ const pool = createWorkerPool({
 
 export function startSolve({setup, target, opts, calcSettings, follow = null, speculativeNoDrink = null}, handlers) {
   const wantWasm = !globalThis.PC_MODE && !opts?.loopTab;
-  const {genId, reuse} = pool.reserveGeneration({reuseFollow: !opts?.loopTab, prewarmMain: wantWasm});
+  const {genId, reuse} = pool.reserveGeneration({reuseFollow: !opts?.loopTab, prewarm: wantWasm});
   if (wantWasm) {
     const waitStart = Date.now();
     getTecnaiWasmModule(opts?.maxMs).then(tecnaiWasmModule => {

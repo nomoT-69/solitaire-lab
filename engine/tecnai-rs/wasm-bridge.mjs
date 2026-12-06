@@ -1239,7 +1239,7 @@ export function tryTecnaiWasmTable(session, data, setup, target, opts = {}) {
     const estMem = Number.isFinite(opts.maxEstMiB) && Number.isFinite(opts.maxHeapMiB)
       ? Math.min(opts.maxEstMiB, opts.maxHeapMiB)
       : (Number.isFinite(opts.maxEstMiB) ? opts.maxEstMiB : opts.maxHeapMiB);
-    const byMem = Number.isFinite(estMem) ? Math.floor(estMem * 1048576 / GROWTH_BYTES) : Infinity;
+    const byMem = Number.isFinite(estMem) ? Math.floor(estMem * 1_048_576 / GROWTH_BYTES) : Infinity;
     const growthLimit = Math.min(reqOpts.maxStates, byMem);
     if (Number.isFinite(growthLimit)) reqOpts.growthLimit = Math.max(0, growthLimit);
     const leftMs = Math.floor(deadline - performance.now());

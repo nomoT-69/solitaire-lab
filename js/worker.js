@@ -5,6 +5,7 @@ import * as Q from '../engine/src/rational.mjs?v=1.26.0';
 import * as V from '../engine/src/policy-eval.mjs?v=1.26.0';
 import * as I from '../engine/talos/inspect.mjs?v=1.26.0';
 import {
+  WASM_POOL_RESET_BYTES,
   createTecnaiWasmSession,
   isTecnaiWasmModule,
   normalizeSolveBudget,
@@ -13,10 +14,9 @@ import {
   tryTecnaiWasmSolve,
   tryTecnaiWasmStage,
   tryTecnaiWasmTable,
-  WASM_POOL_RESET_BYTES,
 } from '../engine/tecnai-rs/wasm-bridge.mjs?v=1.26.0';
 
-let tecnaiMod = null, tecnaiSess = null, tecnaiResetBytes = null;
+let tecnaiMod = null, tecnaiSess = null, tecnaiResetBytes = undefined;
 function tecnaiModuleFrom(m) {
   if (m?.tecnaiWasmModule) return m.tecnaiWasmModule;
   if (m?.wasmModule && isTecnaiWasmModule(m.wasmModule)) return m.wasmModule;
@@ -24,12 +24,11 @@ function tecnaiModuleFrom(m) {
 }
 function tecnaiSessionFor(mod, resetBytes = undefined) {
   if (!mod) return null;
-  const rb = resetBytes ?? null;
-  if (tecnaiMod !== mod || tecnaiResetBytes !== rb) {
+  if (tecnaiMod !== mod || tecnaiResetBytes !== resetBytes) {
     tecnaiSess?.dropInstance();
     tecnaiMod = mod;
-    tecnaiResetBytes = rb;
-    tecnaiSess = createTecnaiWasmSession(mod, resetBytes ? {resetBytes} : undefined);
+    tecnaiResetBytes = resetBytes;
+    tecnaiSess = createTecnaiWasmSession(mod, resetBytes !== undefined ? {resetBytes} : undefined);
   }
   return tecnaiSess;
 }
@@ -37,7 +36,7 @@ function dropTecnaiWasmSession() {
   tecnaiSess?.dropInstance();
   tecnaiSess = null;
   tecnaiMod = null;
-  tecnaiResetBytes = null;
+  tecnaiResetBytes = undefined;
 }
 
 const NEED = [[T, 'tecnaiModel'], [T, 'solveTomahawk'], [A, 'solveAegis'], [S, 'loadDataWithSettings'], [S, 'defaultSettings'], [Q, 'R'], [Q, 'parse'], [Q, 'toNum'], [Q, 'str'], [V, 'evalPolicyExact'], [I, 'inspectCards']];
@@ -120,7 +119,6 @@ function tryFollow(m, model, o) {
   const ms = r.maxScore && typeof r.maxScore.value === 'number' ? {...r.maxScore, value: r.maxScore.value - (s0.score - model.root.score)} : r.maxScore;
   return {...r, best: fix(r.best), summarize: v => fix(r.summarize(v)), extract, maxScore: ms, followed: true, origPath: path};
 }
-
 const tableKind = x => (x?.horizonFree === false && x?.kind === 'optimal' ? 'restricted' : x?.kind);
 const formatTableRows = (model, tableRows) => tableRows.map(row => ({
   alpha: row.alpha,
@@ -128,7 +126,6 @@ const formatTableRows = (model, tableRows) => tableRows.map(row => ({
   next: row.best ? actLabel(model, row.nextChoice) : null,
 }));
 let lastTreeGen = null;
-
 function tableAfter(model, r, base, left, post, t0, skipTable = false) {
   if (Array.isArray(r.tableRows)) {
     post('table', {rows: formatTableRows(model, r.tableRows), kind: tableKind(r)}); return;
@@ -180,29 +177,26 @@ self.onmessage = async e => {
       const t0 = Date.now();
       const data = dataFor(csvOf(m), m.calcSettings);
       const left = () => Math.max(0, (m.maxMs ?? 150000) - (Date.now() - t0));
-      const budgetEst = Number.isFinite(m.maxEstMiB) ? m.maxEstMiB : MAX_EST_MIB;
-      const noDrinkMaxStates = Math.floor(budgetEst * 1048576 / 600);
-      let native = self.tryPcTecnaiNoDrink?.(data, m, Math.floor(left() * 0.75), noDrinkMaxStates) ?? null;
+      const ndMem = Number.isFinite(m.maxEstMiB) ? m.maxEstMiB : MAX_EST_MIB;
+      const noDrinkMaxStates = Math.floor(ndMem * 1048576 / 600);
+      let native = self.tryPcTecnaiNoDrink?.(data, m, Math.floor(left() * 0.75), noDrinkMaxStates, {maxEstMiB: ndMem, maxHeapMiB: ndMem, workers: m.workers}) ?? null;
       let trapped = false;
       const isPcNoDrink = Boolean(self.tryPcTecnaiNoDrink);
       const tMod = !isPcNoDrink ? tecnaiModuleFrom(m) : null;
       if (!native && tMod) {
-        const sess = tecnaiSessionFor(tMod, m.dropAfterCall ? WASM_POOL_RESET_BYTES : undefined);
+        const sess = tecnaiSessionFor(tMod, WASM_POOL_RESET_BYTES);
         const w = tryTecnaiWasmNoDrink(sess, data, m.setup, m.target, {
           maxMs: Math.floor(left() * 0.75),
           maxStates: noDrinkMaxStates,
-          ...(Number.isFinite(m.maxEstMiB) ? {maxEstMiB: m.maxEstMiB} : {}),
-          ...(Number.isFinite(m.maxHeapMiB) ? {maxHeapMiB: m.maxHeapMiB} : {}),
+          maxEstMiB: ndMem,
+          maxHeapMiB: ndMem,
         });
         if (w.trapped) { trapped = true; dropTecnaiWasmSession(); }
-        else if (w.fallback) tecnaiSess?.dropInstance();
-        else {
-          native = w.result;
-          if (m.dropAfterCall) sess?.dropInstance();
-        }
+        else if (w.fallback) sess?.dropInstance();
+        else { native = w.result; if (sess.lastMemoryBytes > WASM_POOL_RESET_BYTES || m.dropAfterCall) sess.dropInstance(); }
       }
       const r = native ?? A.solveAegis(T.tecnaiModel(data, {...m.setup, drinks: []}, m.target),
-        {criterion: 'max', order: ['p', 'a'], maxMs: left(), playOnLost: false, ...(trapped ? {caps: CAPS.slice(0, 1)} : {})});
+        {criterion: 'max', order: ['p', 'a'], maxMs: left(), maxEstMiB: ndMem, maxHeapMiB: ndMem, playOnLost: false, ...(trapped ? {caps: CAPS.slice(0, 1)} : {})});
       const ndKind = r.horizonFree === false && r.kind === 'optimal' ? 'restricted' : (r.kind || 'incomplete');
       post('noDrink', {result: r.best ? {pNum: r.best.pNum, pText: pct(r.best.pNum), kind: ndKind, ...(native ? {solver: r.solver} : {}), ms: Date.now() - t0} : {pNum: null, kind: ndKind, ms: Date.now() - t0}});
     } catch (err) { post('error', {message: String(err?.message || err)}); }
@@ -214,31 +208,47 @@ self.onmessage = async e => {
       const t0 = Date.now();
       const data = dataFor(csvOf(m), m.calcSettings);
       const o = m.opts || {};
-      const maxMs = m.maxMs ?? o.maxMs ?? 150000;
-      const left = () => Math.max(0, Math.floor(maxMs - (Date.now() - t0)));
-      const budget = normalizeSolveBudget(o, {
-        isWasm: false,
-        defaultMaxMs: maxMs,
-        defaultMaxStates: o.maxStates ?? 20_000_000,
-        defaultMaxEstMiB: Number.isFinite(m.maxEstMiB) ? m.maxEstMiB : MAX_EST_MIB,
-        defaultMaxHeapMiB: Number.isFinite(m.maxHeapMiB) ? m.maxHeapMiB : MAX_HEAP_MIB,
-        defaultCaps: CAPS,
-      });
-      const tMod = tecnaiModuleFrom(m);
-      if (tMod && left() > 100) {
-        const sess = tecnaiSessionFor(tMod, WASM_POOL_RESET_BYTES);
-        const tw = tryTecnaiWasmTable(sess, data, m.setup, m.target, {
-          ...o,
-          maxMs: left(),
-          maxEstMiB: budget.maxEstMiB,
-          maxHeapMiB: budget.maxHeapMiB,
-          precompiledIrJson: m.precompiledIrJson,
-        });
-        if (m.dropAfterCall || tw.trapped || tw.fallback) sess?.dropInstance();
-        if (!tw.fallback && Array.isArray(tw.tableRows)) {
-          post('table', {rows: formatTableRows(tw.model, tw.tableRows), kind: tableKind(tw)});
-          return;
+      const maxMs = Math.max(0, Math.floor(m.maxMs ?? o.maxMs ?? 150000));
+      const left = () => Math.max(0, maxMs - (Date.now() - t0));
+      if (left() <= 500) {
+        post('table', {rows: null, note: '予算（時間）が残っていないので、比較表は作っていません'});
+        return;
+      }
+      const budget = normalizeSolveBudget(
+        {...o, maxEstMiB: o.maxEstMiB ?? m.maxEstMiB, maxHeapMiB: o.maxHeapMiB ?? m.maxHeapMiB},
+        {defaultMaxEstMiB: MAX_EST_MIB, defaultMaxHeapMiB: MAX_HEAP_MIB},
+      );
+      const tOpts = {
+        order: Array.isArray(o.order) ? o.order : String(o.order || 'dpa'),
+        extras: Array.isArray(o.extras) ? o.extras : [],
+        playOnLost: o.playOnLost !== false,
+        maxMs: left(),
+        maxStates: o.maxStates,
+        maxEstMiB: budget.maxEstMiB,
+        maxHeapMiB: budget.maxHeapMiB,
+        ...(o.maxOps !== undefined && o.maxOps !== null ? {maxOps: o.maxOps} : {}),
+        ...(m.precompiledIrJson ? {precompiledIrJson: m.precompiledIrJson} : {}),
+        workers: m.workers ?? o.workers,
+      };
+      let res = null;
+      if (self.tryPcTecnaiTable) {
+        res = self.tryPcTecnaiTable(data, m, {...tOpts, maxMs: Math.max(1, Math.floor(left() * 0.75))});
+      } else {
+        const tMod = tecnaiModuleFrom(m);
+        if (tMod) {
+          const sess = tecnaiSessionFor(tMod, WASM_POOL_RESET_BYTES);
+          const w = tryTecnaiWasmTable(sess, data, m.setup, m.target, {...tOpts, maxMs: Math.max(1, Math.floor(left() * 0.75))});
+          if (w.trapped) dropTecnaiWasmSession();
+          else if (w.fallback) sess?.dropInstance();
+          else {
+            res = w;
+            if (sess.lastMemoryBytes > WASM_POOL_RESET_BYTES || m.dropAfterCall) sess.dropInstance();
+          }
         }
+      }
+      if (res && Array.isArray(res.tableRows)) {
+        post('table', {rows: formatTableRows(res.model, res.tableRows), kind: tableKind(res)});
+        return;
       }
       const rem = left();
       if (rem <= 500) {
@@ -253,7 +263,7 @@ self.onmessage = async e => {
         maxStates: o.maxStates,
         maxHeapMiB: budget.maxHeapMiB,
         maxEstMiB: budget.maxEstMiB,
-        ...(budget.hasExplicitMaxOps ? {maxOps: o.maxOps} : {}),
+        ...(o.maxOps !== undefined && o.maxOps !== null ? {maxOps: o.maxOps} : {}),
       };
       tableAfter(model, {kind: 'optimal'}, base, rem, post, t0);
     } catch { post('table', {rows: null, note: '時間内に比較表を作れませんでした'}); }
@@ -269,14 +279,7 @@ self.onmessage = async e => {
       const data = dataFor(csvOf(m), m.calcSettings);
       const o = m.opts;
       const st = m.stage || {};
-      const budget = normalizeSolveBudget(o, {
-        isWasm: true,
-        defaultMaxMs: 150_000,
-        defaultMaxStates: o.maxStates ?? 20_000_000,
-        defaultMaxEstMiB: MAX_EST_MIB,
-        defaultMaxHeapMiB: MAX_HEAP_MIB,
-        defaultCaps: CAPS,
-      });
+      const budget = normalizeSolveBudget(o, {defaultMaxEstMiB: MAX_EST_MIB, defaultMaxHeapMiB: MAX_HEAP_MIB});
       const tMod = tecnaiModuleFrom(m);
       if (!tMod) {
         post('stageResult', {stageId: m.stageId, ok: false, trapped: false, reason: 'NO_WASM'});
@@ -302,9 +305,9 @@ self.onmessage = async e => {
         ...(st.frontierEps !== undefined ? {frontierEps: st.frontierEps} : {}),
         ...(st.caps !== undefined ? {caps: st.caps} : {}),
         ...(st.label ? {stageLabel: st.label} : {}),
-        precompiledIrJson: m.precompiledIrJson,
+        ...(m.precompiledIrJson ? {precompiledIrJson: m.precompiledIrJson} : {}),
         onUpdate,
-        onProgress: (stage, ms) => post('stageProgress', {stageId: m.stageId, stage: stage + '（Wasm）', ms}),
+        onProgress: (stage, ms) => post('stageProgress', {stageId: m.stageId, stage: '計算中（Wasm）：' + stage, ms}),
       };
       const w = tryTecnaiWasmStage(sess, data, m.setup, m.target, stageOpts);
       if (w.trapped) {
@@ -416,9 +419,9 @@ self.onmessage = async e => {
       let trapped = false, emittedFastStage = false;
       const emitRustBg = () => { emittedFastStage = true; post('progress', {stage: '点数を伸ばす手順を計算中（Rust）', ms: Date.now() - t0}); };
       if (self.tryPcTecnaiBeyondGoal) {
-        native = await self.tryPcTecnaiBeyondGoal(data, m, {...base, maxMs: Math.floor(left() * 0.75)}, emitRustBg, {
+        native = await self.tryPcTecnaiBeyondGoal(data, m, {...base, maxMs: Math.max(1, Math.floor(left() * 0.75))}, emitRustBg, {
           onUpdate,
-          onProgress: (stage, ms) => post('progress', {stage: stage + '（Rust）', ms}),
+          onProgress: (stage, ms) => post('progress', {stage: '計算中（Rust）：' + stage, ms}),
         }) ?? null;
       }
       const tMod = !isPcBg ? tecnaiModuleFrom(m) : null;
@@ -427,10 +430,10 @@ self.onmessage = async e => {
         post('progress', {stage: '点数を伸ばす手順を計算中（Wasm）', ms: Date.now() - t0});
         const w = tryTecnaiWasmBeyondGoal(tecnaiSessionFor(tMod), data, m.setup, m.target, {
           ...base,
-          maxMs: Math.floor(left() * 0.75),
-          precompiledIrJson: m.precompiledIrJson,
+          maxMs: Math.max(1, Math.floor(left() * 0.75)),
+          ...(m.precompiledIrJson ? {precompiledIrJson: m.precompiledIrJson} : {}),
           onUpdate,
-          onProgress: (stage, ms) => post('progress', {stage: stage + '（Wasm）', ms}),
+          onProgress: (stage, ms) => post('progress', {stage: '計算中（Wasm）：' + stage, ms}),
         });
         if (w.trapped) { trapped = true; dropTecnaiWasmSession(); }
         else if (w.fallback) { tecnaiSess?.dropInstance(); }
@@ -493,10 +496,10 @@ self.onmessage = async e => {
       const tecnaiOnUpdate = interimPoster(post, t0, (u, ms, full) => summarize(u.model, u.result, o, ms, full));
       let answer = null;
       if (self.tryPcTecnaiSolve) {
-        answer = await self.tryPcTecnaiSolve(data, m, {...base, ...o, ...memBudget, maxMs: Math.floor(left() * 0.75)},
+        answer = await self.tryPcTecnaiSolve(data, m, {...base, ...o, ...memBudget, maxMs: Math.max(1, Math.floor(left() * 0.75))},
           () => post('progress', {stage: stageBase + '（Rust）', ms: Date.now() - t0}), {
             onUpdate: tecnaiOnUpdate,
-            onProgress: (stage, ms) => post('progress', {stage: stage + '（Rust）', ms}),
+            onProgress: (stage, ms) => post('progress', {stage: '計算中（Rust）：' + stage, ms}),
           });
       } else if (tMod) {
         post('progress', {stage: stageBase + '（Wasm）', ms: Date.now() - t0});
@@ -504,10 +507,10 @@ self.onmessage = async e => {
           ...base,
           ...o,
           ...memBudget,
-          maxMs: Math.floor(left() * 0.75),
-          precompiledIrJson: m.precompiledIrJson,
+          maxMs: Math.max(1, Math.floor(left() * 0.75)),
+          ...(m.precompiledIrJson ? {precompiledIrJson: m.precompiledIrJson} : {}),
           onUpdate: tecnaiOnUpdate,
-          onProgress: (stage, ms) => post('progress', {stage: stage + '（Wasm）', ms}),
+          onProgress: (stage, ms) => post('progress', {stage: '計算中（Wasm）：' + stage, ms}),
         });
         if (w.trapped) {
           dropTecnaiWasmSession();
