@@ -739,7 +739,7 @@ export function tryTecnaiWasmSolve(session, data, setup, target, opts = {}) {
   }
   if (opts.beyondGoal) {
     const bg = tryTecnaiWasmBeyondGoal(session, data, setup, target, opts);
-    if (bg.fallback) return bg;
+    if (bg.fallback || bg.fatal) return bg;
     return {fallback: false, trapped: false, model: bg.result.model, result: bg.result};
   }
   const start = performance.now();
