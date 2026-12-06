@@ -278,6 +278,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
   let idleWorkers = [];
   let activeWorkers = new Set();
   let pinnedWorkers = new Set();
+  let pinnedBusyWorkers = new Set();
   let mainWorker = null;
   let resumable = false;
   let followable = false;
@@ -338,6 +339,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     if (!w) return;
     activeWorkers.delete(w);
     pinnedWorkers.delete(w);
+    pinnedBusyWorkers.delete(w);
     idleWorkers = idleWorkers.filter(x => x !== w);
     for (const [k, target] of expandTargets) {
       if (target.worker === w) expandTargets.delete(k);
@@ -374,17 +376,24 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     }
   }
 
-  function clearExpandState() {
+  function clearExpandState({keepIdle = true} = {}) {
     for (const cb of expandCb.values()) cb({error: '中止しました'});
     expandCb.clear();
     expandTargets.clear();
     for (const w of [...pinnedWorkers]) {
       pinnedWorkers.delete(w);
+      const wasBusy = pinnedBusyWorkers.delete(w);
       if (w !== mainWorker && !activeWorkers.has(w)) {
-        if (!isPcMode() && idleWorkers.length < MAX_BROWSER_POOL_SIZE) idleWorkers.push(w);
-        else { try { w.terminate(); } catch {} }
+        w.onmessage = null;
+        w.onerror = null;
+        if (!wasBusy && keepIdle && !isPcMode() && idleWorkers.length < MAX_BROWSER_POOL_SIZE) {
+          idleWorkers.push(w);
+        } else {
+          try { w.terminate(); } catch {}
+        }
       }
     }
+    pinnedBusyWorkers.clear();
   }
 
   function discardNoDrink(genId = undefined) {
@@ -484,7 +493,7 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
     resumable = false;
     followable = false;
     partial = false;
-    clearExpandState();
+    clearExpandState({keepIdle});
   }
 
   function reserveGeneration({reuseFollow = false, prewarm = false, prewarmMain = false} = {}) {
@@ -847,10 +856,38 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       return improved;
     }
 
-    function killAllStageWorkers() {
+    function killAllStageWorkers(preserveWorkers = null) {
       for (const [, entry] of stageWorkers) {
         allocatedMiB = Math.max(0, allocatedMiB - entry.budgetMiB);
-        killWorker(entry.worker);
+        const w = entry.worker;
+        if (preserveWorkers?.has(w)) {
+          activeWorkers.delete(w);
+          idleWorkers = idleWorkers.filter(x => x !== w);
+          pinnedWorkers.add(w);
+          pinnedBusyWorkers.add(w);
+          w.onmessage = e => {
+            const d = e.data;
+            if (genId !== solveGen) return;
+            if (d.genId !== undefined && d.genId !== genId) return;
+            if (d.type === 'stageResult') {
+              pinnedBusyWorkers.delete(w);
+              return;
+            }
+            if (d.type === 'expanded') {
+              const fn = expandCb.get(d.at);
+              expandCb.delete(d.at);
+              if (d.tree) d.tree = remapTree(d.tree, w, genId);
+              fn?.(d);
+            }
+          };
+          w.onerror = () => {
+            pinnedBusyWorkers.delete(w);
+            killWorker(w);
+            if (genId === solveGen) partial = expandTargets.size > 0;
+          };
+        } else {
+          killWorker(w);
+        }
       }
       stageWorkers.clear();
     }
@@ -872,7 +909,20 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
         finalOut = currentMerged(true);
       }
 
-      killAllStageWorkers();
+      const keepKeys = new Set();
+      if (finalOut?.tree?.cut && finalOut.tree.key !== undefined && expandTargets.has(finalOut.tree.key)) {
+        keepKeys.add(finalOut.tree.key);
+      }
+      if (finalOut?.alt?.tree?.cut && finalOut.alt.tree.key !== undefined && expandTargets.has(finalOut.alt.tree.key)) {
+        keepKeys.add(finalOut.alt.tree.key);
+      }
+      const keepWorkers = new Set();
+      for (const k of keepKeys) {
+        const tgt = expandTargets.get(k);
+        if (tgt?.worker) keepWorkers.add(tgt.worker);
+      }
+
+      killAllStageWorkers(keepWorkers);
 
       if (!finalOut) {
         const rem = leftMs();
@@ -933,32 +983,23 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
         };
       }
 
-      const keepKeys = new Set();
-      if (finalOut.tree?.cut && finalOut.tree.key !== undefined && expandTargets.has(finalOut.tree.key)) {
-        keepKeys.add(finalOut.tree.key);
-      }
-      if (finalOut.alt?.tree?.cut && finalOut.alt.tree.key !== undefined && expandTargets.has(finalOut.alt.tree.key)) {
-        keepKeys.add(finalOut.alt.tree.key);
-      }
       for (const k of [...expandTargets.keys()]) {
         if (!keepKeys.has(k)) expandTargets.delete(k);
-      }
-      const keepWorkers = new Set();
-      for (const k of keepKeys) {
-        const tgt = expandTargets.get(k);
-        if (tgt?.worker) keepWorkers.add(tgt.worker);
       }
       for (const pw of [...pinnedWorkers]) {
         if (!keepWorkers.has(pw)) {
           pinnedWorkers.delete(pw);
+          const wasBusy = pinnedBusyWorkers.delete(pw);
           if (pw !== mainWorker && !activeWorkers.has(pw)) {
-            releaseWorker(pw, {keepWarm: true});
+            if (wasBusy) killWorker(pw);
+            else releaseWorker(pw, {keepWarm: true});
           }
         }
       }
       for (const kw of keepWorkers) {
         pinnedWorkers.add(kw);
         activeWorkers.delete(kw);
+        idleWorkers = idleWorkers.filter(x => x !== kw);
       }
       partial = keepKeys.size > 0;
       handlers.result?.({type: 'result', id: genId, genId, result: finalOut});
@@ -1186,6 +1227,11 @@ export function createWorkerPool({createWorker, isPcMode = () => Boolean(globalT
       w.onmessage = e => {
         const d = e.data;
         if (genId !== solveGen) return;
+        if (d.genId !== undefined && d.genId !== genId) return;
+        if (d.type === 'stageResult') {
+          pinnedBusyWorkers.delete(w);
+          return;
+        }
         if (d.type === 'expanded') {
           const fn = expandCb.get(d.at);
           expandCb.delete(d.at);
